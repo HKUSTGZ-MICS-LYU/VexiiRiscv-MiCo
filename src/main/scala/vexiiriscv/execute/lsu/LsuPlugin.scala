@@ -80,7 +80,7 @@ class LsuPlugin(var layer : LaneLayer,
                 var withLlcFlush : Boolean = false,
                 var storeRs2At : Int = 0, //Note that currently, it only apply for integer store (not float store)
                 var storeBufferSlots : Int = 0,
-                var storeBufferOps : Int = 0) extends FiberPlugin with DBusAccessService with LsuCachelessBusProvider with LsuService with CmoService{
+                var storeBufferOps : Int = 0) extends FiberPlugin with DBusAccessService with LsuCachelessBusProvider with LsuService with CmoService with LsuDrainService{
   import timingParameter._
 
   if(withLlcFlush) assert(withCbm)
@@ -94,6 +94,9 @@ class LsuPlugin(var layer : LaneLayer,
   override def getLsuCachelessBus(): LsuCachelessBus = logic.bus
   override def lsuCommitProbe: Flow[LsuCommitProbe] = logic.commitProbe
   override def getBlockSize: Int = LsuL1.LINE_BYTES.get
+  // Combined with dispatch.fenceOlder, this accounts for retired posted stores.
+  // Consume before dispatch, never while freezing the store-retry pipeline.
+  override def isDrained: Bool = if (storeBufferSlots != 0) logic.storeBuffer.empty else True
 
   // bus refer to the IO memory bus
   def busParam = LsuCachelessBusParam(

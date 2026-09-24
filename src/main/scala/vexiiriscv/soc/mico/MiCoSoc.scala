@@ -112,6 +112,41 @@ class MiCoSoc(p : MiCoSocParam) extends Component {
       bus.setDownConnection(a = StreamPipe.S2M)
     }
 
+    val coralRvvMemory = p.vexii.withCoralRvvMemory generate new TilelinkCoralRvvFiber {
+      mainBus << bus
+      bus.setDownConnection(a = StreamPipe.S2M)
+    }
+
+    // Private 128-bit VRAM window for contiguous vector memory slots; attached
+    // to memBus below so the CPU can initialize/read the same data.
+    val coralRvvVram = p.vexii.withCoralRvvVram generate new CoralRvvVectorSramFiber(
+      at = p.vexii.coralRvvVramAt,
+      bytes = p.vexii.coralRvvVramBytes,
+      cpuDataWidth = {
+        val lsuMemDataWidth = if (p.vexii.lsuL1Enable) p.vexii.lsuMemDataWidth else p.vexii.xlen
+        p.vexii.fetchMemDataWidth max lsuMemDataWidth
+      })
+
+    val coralRvvConnect = p.vexii.withCoralRvvExperimental generate (Fiber patch new Area {
+      val rvv = cpu.logic.core.host[vexiiriscv.execute.coral.CoralRvvPlugin]
+      if (p.vexii.withCoralRvvExternal) {
+        val coprocessor = new vexiiriscv.execute.coral.CoralRvvCoprocessor(
+          withMemory = p.vexii.withCoralRvvMemory,
+          vramAt = p.vexii.coralRvvVramAt,
+          vramBytes = p.vexii.coralRvvVramBytes)
+        coprocessor.io.control <> rvv.logic.control
+        if (p.vexii.withCoralRvvMemory) coralRvvMemory.logic.memory <> coprocessor.io.memory
+        else vexiiriscv.execute.coral.CoralRvvMemoryBus.tieOff(coprocessor.io.memory)
+        if (p.vexii.withCoralRvvVram) coralRvvVram.logic.vec <> coprocessor.io.local
+        else vexiiriscv.execute.coral.CoralRvvLocalBus.tieOff(coprocessor.io.local)
+      } else if (p.vexii.withCoralRvvMemory) {
+        coralRvvMemory.logic.memory <> rvv.logic.memory
+        // The plugin only exposes `local` when a VRAM window is configured, and
+        // ties the coprocessor-side port off otherwise.
+        if (p.vexii.withCoralRvvVram) coralRvvVram.logic.vec <> rvv.logic.local
+      }
+    })
+
     val cfuConnect = p.vexii.withCfu generate (Fiber patch new Area {
       val cpuCfuBus = cpu.logic.core.host[CfuPlugin].logic.bus
       if(p.useMiCoVpu) cfu.logic.cfuBus << cpuCfuBus
@@ -179,6 +214,15 @@ class MiCoSoc(p : MiCoSocParam) extends Component {
     if (p.sparseMem) {
       sparseMemPort.node at SizeMapping(sparseMemAt, sparseMemSize) of memBus
       sparseMemPort.node.addTag(PMA.MAIN)
+    }
+    if (p.vexii.withCoralRvvVram) {
+      // Attached to ioBus, deliberately NOT PMA.MAIN: this is a shared
+      // CPU/vector scratchpad with no coherence home, so CPU accesses must take
+      // the uncached dBus/IO path (the L1 PMA builder would also reject a
+      // non-line-sized MAIN window). On ioBus the window lands in the CPU IO
+      // PMA regions in both the cacheless and the L1 configurations.
+      coralRvvVram.node at SizeMapping(p.vexii.coralRvvVramAt.toLong,
+        p.vexii.coralRvvVramBytes.toLong) of ioBus
     }
     val ramAt = 0x80000000l
     val ramPort = p.ramPort generate new SlaveBus(

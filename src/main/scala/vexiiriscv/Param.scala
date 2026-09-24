@@ -181,6 +181,30 @@ class ParamSimple() {
   var bootMemClear = false
   var mulKeepSrc = false
   var withCfu = false
+  // Development gate; not an ISA conformance declaration.
+  var withCoralRvvExperimental = false
+  var withCoralRvvMemory = false
+  var withCoralRvvExternal = false
+  // Private 128-bit VRAM window for contiguous vector memory slots (M1 local
+  // path). The SoC instantiates the SRAM and its CPU TileLink port; the engine
+  // routes <=2-block VRAM slots to it and keeps the word bus for everything else.
+  // The size is the single source of truth: 0 disables the window, a positive
+  // size enables it (and vector memory, see `fixCoralRvvParams`).
+  var coralRvvVramBytes = 0
+  var coralRvvVramAt = BigInt("a0000000", 16)
+  /** VRAM transfers are whole engine register blocks, so the window base must be
+    * block-aligned. The engine's own caller checks use the same constant.
+    */
+  val coralRvvVramAlignBytes = execute.coral.CoralRvvMemory.registerBytes
+  def withCoralRvvVram: Boolean = coralRvvVramBytes > 0
+  /** Feature implications live here, not in the CLI actions, so programmatic and
+    * command-line configuration behave identically: the VRAM window implies
+    * vector memory, and any Coral feature enables the bridge. Idempotent.
+    */
+  def fixCoralRvvParams(): Unit = {
+    if (withCoralRvvVram) withCoralRvvMemory = true
+    if (withCoralRvvMemory || withCoralRvvExternal) withCoralRvvExperimental = true
+  }
   var gshareBytes = 4 KiB
   var recordHtinst = false
   val prefetcherRptParam = new PrefetcherRptParam()
@@ -760,6 +784,12 @@ class ParamSimple() {
     opt[Unit]("with-rdtime") action { (v, c) => addISA("zicntr") }
     opt[Unit]("with-sstc") action { (v, c) => addISA("sstc") }
     opt[Unit]("with-cfu") action { (v, c) => withCfu = true }
+    opt[Unit]("with-coral-rvv-experimental") action { (v, c) => withCoralRvvExperimental = true } text("Enable experimental Coral RVV bridge (accept-queued, not complete Zve32x)")
+    opt[Unit]("with-coral-rvv-external") action { (v, c) => withCoralRvvExternal = true } text("Expose RVV control interface for a separately instantiated coprocessor (implies the bridge)")
+    opt[Unit]("with-coral-rvv-memory") action { (v, c) => withCoralRvvMemory = true } text("Enable Coral vector memory (implies the bridge)")
+    opt[Unit]("coral-rvv-vram") action { (v, c) => if (coralRvvVramBytes == 0) coralRvvVramBytes = 64 * 1024 } text("Add a private 128-bit VRAM window (64 KiB shorthand, implies vector memory)")
+    opt[Long]("coral-rvv-vram-at") action { (v, c) => coralRvvVramAt = v } text("VRAM window base address (block aligned)")
+    opt[Int]("coral-rvv-vram-kbytes") action { (v, c) => coralRvvVramBytes = v * 1024 } text("VRAM window size in KiB; positive enables the window (implies vector memory), 0 disables")
     opt[Int]("asid-width") action{ (v,c) => asidWidth = v }
     opt[Int]("gshare-bytes") action{ (v,c) => gshareBytes = v }
     opt[Unit]("record-htinst") action{ (v, c) => recordHtinst = true }
@@ -792,6 +822,7 @@ class ParamSimple() {
     }
     checkConfig(c => {
       fixIsaParams()
+      fixCoralRvvParams()
       success
     })
   }
@@ -800,6 +831,23 @@ class ParamSimple() {
   def plugins(hartId : Int = 0) = pluginsArea(hartId).plugins
   def pluginsArea(hartId : Int = 0) = new Area {
     val plugins = ArrayBuffer[Hostable]()
+    fixCoralRvvParams()
+    require(coralRvvVramBytes >= 0, "coral-rvv-vram-kbytes must be non-negative")
+    if(withCoralRvvExperimental) {
+      require(xlen == 32 && hartCount == 1, "Coral RVV currently requires RV32 and one hart")
+      // RVV and scalar LSU share early0; other lanes may execute scalar ALU ops.
+      // Independent vector memory still needs a coherent/translated integration.
+      // The coherent-home half of this contract is SoC-level and checked by
+      // MiCoSocParam.legalize (it knows whether a real L2 home exists).
+      require(!withCoralRvvMemory || (!withMmu && (!lsuL1Enable || lsuL1Coherency)),
+        "Coral RVV memory requires no MMU and a coherent LSU L1")
+      require(coralRvvVramBytes == 0 || (
+        (coralRvvVramAt & (coralRvvVramAlignBytes - 1)) == 0 &&
+          coralRvvVramAt + BigInt(coralRvvVramBytes) <= (BigInt(1) << xlen)),
+        "Coral RVV VRAM must be a block-aligned, non-wrapping window")
+      require(!privParam.withUser && !privParam.withSupervisor && !privParam.withHypervisor,
+        "Coral RVV experimental privilege-state integration currently supports M-mode only")
+    }
     if(withLateAlu) assert(allowBypassFrom == 0)
     if(withMmu && lsuL1Enable) assert(lsuL1Sets <= 64, "MMU require not more than 64 sets in the LSU L1")
     if(withMmu && fetchL1Enable) assert(fetchL1Sets <= 64, "MMU require not more than 64 sets in the FETCH L1")
@@ -978,6 +1026,10 @@ class ParamSimple() {
     // if(withMiCo) plugins += new MiCoMultiCyclePlugin(early0, staged = micoStaged, simdWidth=micoWidth)
     // if (withMiCo) plugins += new MiCoPluginV2(early0)
     plugins += new IntFormatPlugin(lane0)
+    if(withCoralRvvExperimental) plugins += new execute.coral.CoralRvvPlugin(early0,
+      withMemory = withCoralRvvMemory, externalCoprocessor = withCoralRvvExternal,
+      vramAt = coralRvvVramAt,
+      vramBytes = coralRvvVramBytes)
     plugins += new BranchPlugin(layer=early0, aluAt=0, jumpAt=relaxedBranch.toInt, wbAt=0)
     if(withRvZknAes) plugins += new AesZknPlugin(layer = early0)
     if(withCfu) plugins += new CfuPlugin(

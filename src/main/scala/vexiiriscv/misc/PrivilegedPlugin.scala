@@ -147,6 +147,7 @@ class PrivilegedPlugin(val p : PrivilegedParam, val hartIds : Seq[Int]) extends 
       val allowException       = True
       val allowEbreakException = True
       val fpuEnable = False
+      val vectorEnable = False
       val hartId = (hartIds == null) generate in(UInt(32 bits))
     }
   }
@@ -155,6 +156,7 @@ class PrivilegedPlugin(val p : PrivilegedParam, val hartIds : Seq[Int]) extends 
   def inhibateException(hartId : Int): Unit = api.harts(hartId).allowException := False
   def inhibateEbreakException(hartId : Int): Unit = api.harts(hartId).allowEbreakException := False
   def fpuEnable(hartId : Int) = api.harts(hartId).fpuEnable
+  def vectorEnable(hartId: Int) = api.harts(hartId).vectorEnable
 
   val logic = during setup new Area {
     val cap = host[CsrAccessPlugin]
@@ -233,6 +235,10 @@ class PrivilegedPlugin(val p : PrivilegedParam, val hartIds : Seq[Int]) extends 
 
       val api = cap.hart(hartId)
       val withFs = RVF || p.withSupervisor
+      val vectorStates = host.list[vexiiriscv.execute.VectorStateService]
+      val withVs = vectorStates.nonEmpty
+      if (withVs) require(!p.withSupervisor && !p.withHypervisor,
+        "Vector privilege-state service currently supports machine mode only")
       val privilege = Reg(PrivilegeMode.TYPE()) init(PrivilegeMode.M)
       val withMachinePrivilege = privilege >= PrivilegeMode.M
       val withSupervisorPrivilege = privilege >= PrivilegeMode.S
@@ -599,7 +605,14 @@ class PrivilegedPlugin(val p : PrivilegedParam, val hartIds : Seq[Int]) extends 
           val mpp = p.withUser.mux(RegInit(U"00"), U"11")
           val mpv = p.withHypervisor.mux(RegInit(False), False)
           val fs = withFs generate RegInit(U(p.mstatusFsInit, 2 bits))
+          val vs = withVs generate RegInit(U(0, 2 bits))
           val sd = False
+          if (withVs) {
+            vectorEnable(hartId) setWhen(vs =/= 0)
+            when(vectorStates.map(_.vectorGotDirty()).orR) { vs := 3 }
+            sd setWhen(vs === 3)
+            readWrite(9 -> vs)
+          }
           val tsr, tvm = p.withSupervisor generate RegInit(False)
           val tw = p.withUser.mux(RegInit(False), False)
           val mprv = RegInit(False) clearWhen(xretAwayFromMachine)

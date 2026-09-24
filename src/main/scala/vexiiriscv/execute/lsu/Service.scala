@@ -14,6 +14,16 @@ trait LsuCachelessBusProvider {
   def getLsuCachelessBus() : LsuCachelessBus
 }
 
+/** Narrow ordering interface for independently issued, non-speculative units.
+  * Combine with an older-instruction fence: cached implementations account for
+  * retired posted stores, while the fence accounts for still executing accesses.
+  * Consume at dispatch admission, not inside a globally frozen execute stage.
+  * This is an ordering condition, NOT cache clean/invalidate or coherence.
+  */
+trait LsuDrainService {
+  def isDrained: spinal.core.Bool
+}
+
 /**
  * Allows a plugin to specifies to others that CMO are implemented
  * This is used by the IntAluPlugin to avoid overlapping the ORI instruction with the CMO's prefetch instructions

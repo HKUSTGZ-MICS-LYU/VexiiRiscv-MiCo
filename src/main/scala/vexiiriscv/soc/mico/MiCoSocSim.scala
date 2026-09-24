@@ -22,35 +22,66 @@ object MiCoSocSim extends App{
   var traceKonata = false
   var withRvlsCheck = false
   var elfFile: File = null
+  var timeoutCycles = 0L
+  var uartBaud = 115200
   val sim = SimConfig
   var speedPrinterPeriod = Option.empty[Double]
   sim.withTimeSpec(1 ns, 1 ps)
+
   val p = new MiCoSocParam()
 
   assert(new scopt.OptionParser[Unit]("VexiiRiscv") {
     help("help").text("prints this usage text")
     opt[String]("load-elf") action { (v, c) => elfFile = new File(v) }
     opt[Unit]("trace-konata") action { (v, c) => traceKonata = true }
+    opt[Long]("timeout-cycles") action { (v, c) => timeoutCycles = v }
+    opt[Int]("sim-uart-baud") action { (v, c) => require(v > 0); uartBaud = v }
     opt[Unit]("check-rvls") action { (v, c) => withRvlsCheck = true }
     opt[Double]("speed-printer") action { (v, c) => speedPrinterPeriod = Some(v) }
     sim.addOptions(this)
     p.addOptions(this)
   }.parse(args, ()).nonEmpty)
   p.legalize()
+  if (p.vexii.withCoralRvvExperimental) {
+    sim.addSimulatorFlag("-I" + vexiiriscv.execute.coral.CoralRvvCore.rtlIncludeDirectory())
+    sim.addSimulatorFlag("-Wno-fatal")
+  }
 
   class MiCoSocSim extends MiCoSoc(p){
+    system.peripheral.uart.config.initConfig.baudrate = uartBaud
     Fiber patch{
       system.ram.thread.logic.mem.simPublic()
+      if (p.vexii.withCoralRvvVram) system.coralRvvVram.logic.core.mem.simPublic()
+      // Verilator randomizes power-up values, so the cascaded reset synchronizers
+      // can start released and only assert after the first clock edge. Force both
+      // reset outputs asserted before the clock starts; this is simulation-only
+      // initialization, not a change to the reset controller or to any assertion.
+      socCtrl.debug.fiber.get.buffer.buffers.foreach(_.simInit(True))
+      socCtrl.system.fiber.get.buffer.buffers.foreach(_.simInit(True))
     }
   }
   sim.compile(new MiCoSocSim).doSimUntilVoid("test", seed = 42){dut =>
-    dut.socCtrl.systemClkCd.forkStimulus()
+    // Generate a real reset edge through both ResetCtrlFiber stages before
+    // starting clocks; a time-zero constant can miss async-reset initialization.
+    dut.socCtrl.systemClk #= false
+    dut.socCtrl.asyncReset #= false
+    sleep(1 ns)
     dut.socCtrl.asyncReset #= true
+    sleep(1 ns)
+    dut.socCtrl.systemClkCd.forkStimulus()
     delayed(100 ns)(dut.socCtrl.asyncReset #= false)
+    if (timeoutCycles > 0) fork {
+      var remaining = timeoutCycles
+      while (remaining > 0) {
+        dut.socCtrl.systemClkCd.waitSampling()
+        remaining -= 1
+      }
+      simFailure(s"ELF did not reach pass/fail within $timeoutCycles cycles")
+    }
 
     speedPrinterPeriod.foreach(SimSpeedPrinter(dut.socCtrl.systemClkCd, _))
 
-    val uartBaudPeriod = hzToLong(115200 Hz)
+    val uartBaudPeriod = hzToLong(uartBaud Hz)
     val uartTx = UartDecoder(
       uartPin = dut.system.peripheral.uart.logic.uart.txd,
       baudPeriod = uartBaudPeriod
@@ -104,6 +135,9 @@ object MiCoSocSim extends App{
         elf.load(dut.system.ram.thread.logic.mem, 0x80000000l, true)
       }
       else {elf.load(dut.system.ram.thread.logic.mem, 0x80000000l, true)}
+      if(p.vexii.withCoralRvvVram){
+        elf.load(dut.system.coralRvvVram.logic.core.mem, p.vexii.coralRvvVramAt.toLong, true)
+      }
       
       if(p.withSpiFlash) elf.loadArray(spiFlash.content, 0x20000000l, true)
       probe.backends.foreach(_.loadElf(0, elfFile))

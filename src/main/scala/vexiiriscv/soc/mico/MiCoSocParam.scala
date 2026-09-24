@@ -117,6 +117,7 @@ class MiCoSocParam {
 
   // After modifying the attributes of this class, you need to call the legalize function to check / fix it is fine.
   def legalize(): Unit = {
+    vexii.fixCoralRvvParams()
     vexii.privParam.withDebug = socCtrl.withDebug
     if(withL2Cache || withHub){
       // Coherent interconnect front-ends require LSU L1 to emit acquire traffic.
@@ -157,5 +158,10 @@ class MiCoSocParam {
       require(BitNetCfuV2LoadBufferDepth >= 0, "bitnet-cfu-v2-load-buffer-depth must be non-negative")
       vexii.lsuMemDataWidthMin = vexii.lsuMemDataWidthMin max BitNetCfuBusWidth
     }
+    // Coral RVV memory traffic must be ordered against CPU D-cache accesses:
+    // only the real L2 CacheFiber supplies that coherent home (withHub alone
+    // currently has no instantiated home and must not satisfy this contract).
+    require(!vexii.withCoralRvvMemory || !vexii.lsuL1Enable || withL2Cache,
+      "Coral RVV memory with an enabled LSU L1 requires the L2 coherent home")
   }
 }
