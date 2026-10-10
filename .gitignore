@@ -74,3 +74,4 @@ benchmark_results
 /clockInfo.txt
 /iter_*_CongestedCLBsAndNets.txt
 /tight_setup_hold_pins.txt
+__pycache__/
