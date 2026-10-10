@@ -360,7 +360,7 @@ class CoralRvvBridge(repositoryRoot: String = ".", withMemory: Boolean = false,
   val orderedIndexedMemory = indexedMemory && memoryMop === B"11"
   val memoryNf = incoming(31 downto 29)
   // Architectural field count is encoded as nf+1, for every value 1 through 8.
-  val memoryNfRegisters = (memoryNf.asUInt + 1).resize(4 bits)
+  val memoryNfRegisters = memoryNf.asUInt.resize(4 bits) + 1
   // EEW comes from funct3 for every memory form (000/101/110 -> 8/16/32 bits).
   val memoryEew = Bits(3 bits)
   memoryEew := B"000"
