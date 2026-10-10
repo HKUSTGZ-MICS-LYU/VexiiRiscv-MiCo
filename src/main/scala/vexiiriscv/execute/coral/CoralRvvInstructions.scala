@@ -237,9 +237,9 @@ object CoralRvvInstructions extends AreaObject {
     // Widening reductions write one destination register and read a one-register
     // seed at raw [19:15]; raw [24:20] follows LMUL.
     opiVv("vwredsumu.vs", "110000", vstartZero = true,
-      vdSingleRegister = true, vs1SingleRegister = true),
+      vdSingleRegister = true, vs2SingleRegister = true),
     opiVv("vwredsum.vs", "110001", vstartZero = true,
-      vdSingleRegister = true, vs1SingleRegister = true)
+      vdSingleRegister = true, vs2SingleRegister = true)
   )
 
   // Comparisons write a mask register, so vd is one register and never a scalar
@@ -384,7 +384,8 @@ object CoralRvvInstructions extends AreaObject {
 
   // ---- OPMVV ----------------------------------------------------------------
   // Reductions write one destination register, read a one-register seed from
-  // raw [24:20], and consume the full LMUL source group at raw [19:15].
+  // raw [19:15], and consume the full LMUL source group at raw [24:20].
+  // Internal vs2 names [19:15]; do not swap it with the ISA's vs2 field.
   private val opmvvReductions = Seq(
     "000000" -> "vredsum.vs",
     "000001" -> "vredand.vs",
@@ -396,7 +397,7 @@ object CoralRvvInstructions extends AreaObject {
     "000111" -> "vredmax.vs"
   ).map { case (funct6, name) =>
     opmVv(name, funct6, vstartZero = true,
-      vdSingleRegister = true, vs1SingleRegister = true)
+      vdSingleRegister = true, vs2SingleRegister = true)
   }
 
   private val opmvvAverage = Seq(
@@ -466,13 +467,13 @@ object CoralRvvInstructions extends AreaObject {
     // VWXUNARY0: sub-opcode at [19:15], source vector at [24:20].
     ari("vmv.x.s", "010000", OPMVV, vm = '1', vs2 = "00000", scalar = WriteRd,
       scalarKind = RegisterOperand, vdEmulHalves = 1, vs1EmulHalves = 1, vs2EmulHalves = 1,
-      maskable = false),
+      maskable = false, vs1SingleRegister = true),
     ari("vcpop.m", "010000", OPMVV, vs2 = "10000", scalar = WriteRd,
       scalarKind = RegisterOperand, vdEmulHalves = 1, vs1EmulHalves = 1, vs2EmulHalves = 1,
-      requiresVstartZero = true),
+      requiresVstartZero = true, vs1SingleRegister = true),
     ari("vfirst.m", "010000", OPMVV, vs2 = "10001", scalar = WriteRd,
       scalarKind = RegisterOperand, vdEmulHalves = 1, vs1EmulHalves = 1, vs2EmulHalves = 1,
-      requiresVstartZero = true),
+      requiresVstartZero = true, vs1SingleRegister = true),
     // VXUNARY0: same-width destination, narrower [24:20] source that may not
     // overlap vd. vf2 halves the source, vf4 quarters it (clamped to LMUL/2 here).
     ari("vzext.vf2", "010010", OPMVV, vs2 = "00110", vdEmulHalves = 2, vs1EmulHalves = 1,
@@ -569,7 +570,7 @@ object CoralRvvInstructions extends AreaObject {
     // [24:20] field, which must be zero, and rs1 at [19:15] is the broadcast value.
     ari("vmv.s.x", "010000", OPMVX, vm = '1', vs1 = "00000", scalar = ReadRs1,
       scalarKind = RegisterOperand, vdEmulHalves = 1, vs1EmulHalves = 1, vs2EmulHalves = 1,
-      maskable = false)
+      maskable = false, vdSingleRegister = true)
   )
   // NOTE: there is deliberately no `vwcvt.x.x.v` / `vwcvtu.x.x.v` entry. They are not
   // separate encodings on this core: the toolchain emits them as the existing

@@ -447,7 +447,9 @@ class CoralRvvBridge(repositoryRoot: String = ".", withMemory: Boolean = false,
     rawVs2IsVector := False
   }
   // A mask destination is always exactly one register, whatever the LMUL is.
-  when(writesMaskInstruction || vdSingleRegister) { vdGroupSize := 1 }
+  // A scalar-result instruction's rd is an integer register, not an LMUL
+  // vector group. In particular vmv.x.s may write any x register under m4/m8.
+  when(writesMaskInstruction || vdSingleRegister || scalarDestination) { vdGroupSize := 1 }
   when(vs1SingleRegister) { vs1GroupSize := 1 }
   when(vs2SingleRegister) { vs2GroupSize := 1 }
 
