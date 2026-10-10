@@ -11,6 +11,7 @@ import spinal.lib.tools.binarySystem.BytesToLiteral
 import vexiiriscv._
 import vexiiriscv.decode.DecoderPlugin
 import vexiiriscv.execute._
+import vexiiriscv.execute.coral.CoralRvvMemoryConfig
 import vexiiriscv.execute.cfu.{CfuBusParameter, CfuPlugin, CfuPluginEncoding}
 import vexiiriscv.execute.fpu.{FpuAddSharedParam, FpuMulParam}
 import vexiiriscv.execute.lsu._
@@ -184,6 +185,9 @@ class ParamSimple() {
   // Development gate; not an ISA conformance declaration.
   var withCoralRvvExperimental = false
   var withCoralRvvMemory = false
+  // Explicit bare-metal contract: software owns cache-line handoff for the
+  // independent vector master. Never silently replace the coherent default.
+  var coralRvvSoftwareCacheMaintenance = false
   var withCoralRvvExternal = false
   // Private 128-bit VRAM window for contiguous vector memory slots (M1 local
   // path). The SoC instantiates the SRAM and its CPU TileLink port; the engine
@@ -202,7 +206,7 @@ class ParamSimple() {
     * vector memory, and any Coral feature enables the bridge. Idempotent.
     */
   def fixCoralRvvParams(): Unit = {
-    if (withCoralRvvVram) withCoralRvvMemory = true
+    if (withCoralRvvVram || coralRvvSoftwareCacheMaintenance) withCoralRvvMemory = true
     if (withCoralRvvMemory || withCoralRvvExternal) withCoralRvvExperimental = true
   }
   var gshareBytes = 4 KiB
@@ -787,6 +791,7 @@ class ParamSimple() {
     opt[Unit]("with-coral-rvv-experimental") action { (v, c) => withCoralRvvExperimental = true } text("Enable experimental Coral RVV bridge (accept-queued, not complete Zve32x)")
     opt[Unit]("with-coral-rvv-external") action { (v, c) => withCoralRvvExternal = true } text("Expose RVV control interface for a separately instantiated coprocessor (implies the bridge)")
     opt[Unit]("with-coral-rvv-memory") action { (v, c) => withCoralRvvMemory = true } text("Enable Coral vector memory (implies the bridge)")
+    opt[Unit]("coral-rvv-software-cache-maintenance") action { (v, c) => coralRvvSoftwareCacheMaintenance = true } text("Opt in to software-managed shared buffers with non-coherent LSU L1 and local Zicbom; no L2/Hub/VRAM")
     opt[Unit]("coral-rvv-vram") action { (v, c) => if (coralRvvVramBytes == 0) coralRvvVramBytes = 64 * 1024 } text("Add a private 128-bit VRAM window (64 KiB shorthand, implies vector memory)")
     opt[Long]("coral-rvv-vram-at") action { (v, c) => coralRvvVramAt = v } text("VRAM window base address (block aligned)")
     opt[Int]("coral-rvv-vram-kbytes") action { (v, c) => coralRvvVramBytes = v * 1024 } text("VRAM window size in KiB; positive enables the window (implies vector memory), 0 disables")
@@ -836,11 +841,7 @@ class ParamSimple() {
     if(withCoralRvvExperimental) {
       require(xlen == 32 && hartCount == 1, "Coral RVV currently requires RV32 and one hart")
       // RVV and scalar LSU share early0; other lanes may execute scalar ALU ops.
-      // Independent vector memory still needs a coherent/translated integration.
-      // The coherent-home half of this contract is SoC-level and checked by
-      // MiCoSocParam.legalize (it knows whether a real L2 home exists).
-      require(!withCoralRvvMemory || (!withMmu && (!lsuL1Enable || lsuL1Coherency)),
-        "Coral RVV memory requires no MMU and a coherent LSU L1")
+      CoralRvvMemoryConfig.validateMemoryMode(ParamSimple.this)
       require(coralRvvVramBytes == 0 || (
         (coralRvvVramAt & (coralRvvVramAlignBytes - 1)) == 0 &&
           coralRvvVramAt + BigInt(coralRvvVramBytes) <= (BigInt(1) << xlen)),

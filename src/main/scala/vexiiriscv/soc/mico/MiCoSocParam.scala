@@ -2,6 +2,7 @@ package vexiiriscv.soc.mico
 
 import spinal.core._
 import vexiiriscv.ParamMiCo
+import vexiiriscv.execute.coral.CoralRvvMemoryConfig
 import vexiiriscv.soc.micro.SocCtrlParam
 
 import java.io.File
@@ -119,6 +120,7 @@ class MiCoSocParam {
   def legalize(): Unit = {
     vexii.fixCoralRvvParams()
     vexii.privParam.withDebug = socCtrl.withDebug
+    CoralRvvMemoryConfig.validateTopology(vexii, withL2Cache, withHub)
     if(withL2Cache || withHub){
       // Coherent interconnect front-ends require LSU L1 to emit acquire traffic.
       vexii.lsuL1Coherency = true
@@ -158,10 +160,6 @@ class MiCoSocParam {
       require(BitNetCfuV2LoadBufferDepth >= 0, "bitnet-cfu-v2-load-buffer-depth must be non-negative")
       vexii.lsuMemDataWidthMin = vexii.lsuMemDataWidthMin max BitNetCfuBusWidth
     }
-    // Coral RVV memory traffic must be ordered against CPU D-cache accesses:
-    // only the real L2 CacheFiber supplies that coherent home (withHub alone
-    // currently has no instantiated home and must not satisfy this contract).
-    require(!vexii.withCoralRvvMemory || !vexii.lsuL1Enable || withL2Cache,
-      "Coral RVV memory with an enabled LSU L1 requires the L2 coherent home")
+    CoralRvvMemoryConfig.validateSocMemory(vexii, withL2Cache)
   }
 }

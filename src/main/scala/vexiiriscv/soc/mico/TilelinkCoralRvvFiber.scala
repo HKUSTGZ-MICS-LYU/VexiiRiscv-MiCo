@@ -8,9 +8,11 @@ import spinal.lib.bus.tilelink
 import spinal.lib.bus.tilelink.fabric._
 import vexiiriscv.execute.coral._
 
-/** Ordered, single-source, non-caching vector memory master. With a CPU D-cache
-  * this port and the CPU coherent L1 must share a coherent home (MiCo's L2).
-  * Get/Put requests are then coherent without making RVV itself a caching agent.
+/** Ordered, non-caching vector memory master with tagged outstanding requests.
+  * Normally this port and the CPU coherent L1 share a coherent home (MiCo's L2).
+  * The explicit software-maintenance mode instead uses non-coherent L1: software
+  * must write back inputs, isolate and invalidate vector-written outputs, and
+  * wait for completion. This Get/Put adapter does not provide those operations.
   */
 class TilelinkCoralRvvFiber extends Area {
   val bus = Node.down()
