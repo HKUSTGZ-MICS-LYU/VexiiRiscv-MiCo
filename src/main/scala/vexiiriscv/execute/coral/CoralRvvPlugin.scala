@@ -113,7 +113,9 @@ class CoralRvvPlugin(val layer: LaneLayer,
       // The bridge emits one response per accepted command, in order, so the
       // in-lane uop recognizes its own response by ordinal position. Early
       // class responses for already-released uops are simply consumed.
-      val myRsp = bus.rsp.valid && (rspCnt === myIdx)
+      // myIdx still names the previous uop until this one has sent its command.
+      // A late early-class response must not write back or trap the next uop.
+      val myRsp = sent && bus.rsp.valid && (rspCnt === myIdx)
       when(bus.cmd.fire) {
         sent := True
         early := bus.cmdEarly
