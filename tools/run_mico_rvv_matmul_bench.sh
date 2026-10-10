@@ -53,7 +53,7 @@ if [[ -d /home/jzj/riscv/bin ]]; then
 fi
 
 # Use an absolute wrapper MAIN and independent BUILD; no shared sw ELF.
-printf '#include "%s/sw/tests/mico_rvv_matmul_bench.c"\n' "$repo_root" > "$out/mico_rvv_matmul_bench.c"
+printf '#include "%s/sw/benchmarks/mico_rvv_matmul_bench.c"\n' "$repo_root" > "$out/mico_rvv_matmul_bench.c"
 make -B -C sw compile \
   MAIN="$out/mico_rvv_matmul_bench" \
   TARGET=vexii_soc \
