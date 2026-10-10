@@ -66,3 +66,11 @@ tmp/
 
 vnc_done
 docker_xfce4.lop
+benchmark_results
+
+# Root tool-generated intermediates
+/project/.sbtboot/
+/benchmark.aux
+/clockInfo.txt
+/iter_*_CongestedCLBsAndNets.txt
+/tight_setup_hold_pins.txt
