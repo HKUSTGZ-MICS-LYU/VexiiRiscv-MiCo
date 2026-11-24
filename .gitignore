@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2023 Everybody
 #
 # SPDX-License-Identifier: CC0-1.0
-
+.Xil
 *.class
 *.log
 *.bak
@@ -44,6 +44,7 @@ bin/
 /*.v
 *.cf
 *.json
+!src/main/resources/vicuna2/sources.lock.json
 *.vcd
 *.fst*
 !tester/src/test/resources/*.vhd
@@ -66,7 +67,19 @@ tmp/
 
 vnc_done
 docker_xfce4.lop
+build
+exports
+rpt
+rpt_pipe
+*.jou
+synth_runs
+cong
 benchmark_results
+
+# SiliconCompiler ASIC runs
+/asic/build/
+!asic/flow/sram_views.json
+/asic/pdk/downloads/
 
 # Root tool-generated intermediates
 /project/.sbtboot/
