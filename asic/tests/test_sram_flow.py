@@ -64,6 +64,18 @@ class SramFlowTest(unittest.TestCase):
         self.assertIn("--with-btb", generated)
         self.assertIn("--btb-single-port-ram", generated)
 
+    def test_coral_rvv_flags_are_forwarded(self):
+        args = types.SimpleNamespace(
+            preset="minimal", ram_kbytes=1, sram_backend="soft", no_btb=False,
+            coral_rvv_memory=True, coral_rvv_vram=True, coral_rvv_external=True,
+            extra_gen_args="--l2-cache",
+        )
+        generated = generator_args(args, Path("staging"))
+        self.assertIn("--with-coral-rvv-memory", generated)
+        self.assertIn("--coral-rvv-vram", generated)
+        self.assertIn("--with-coral-rvv-external", generated)
+        self.assertIn("--l2-cache", generated)
+
     def test_ics55_byte_mask_prefers_one_bit_write_macro(self):
         port_map = {
             "clk": "CLK", "address": "A", "data": "D",
@@ -379,15 +391,19 @@ endmodule
             result = subprocess.run([str(mdir / "Vsram_1w_1rs_tb")], check=True, capture_output=True, text=True)
             self.assertIn("PASS: arbitrary cache width", result.stdout)
 
-    def test_no_main_omits_main_wrapper_definition(self):
+    def test_no_main_keeps_shared_wrapper_definition(self):
         generator = FLOW / "generate_sram_wrappers.py"
         with tempfile.TemporaryDirectory(prefix="mico-sram-no-main-") as tmp:
             wrapper = Path(tmp) / "wrappers.v"
+            metadata = Path(tmp) / "wrappers.json"
             subprocess.run([
                 sys.executable, str(generator), "--output", str(wrapper),
                 "--main-word-count", "16", "--no-main",
             ], cwd=ROOT, check=True, capture_output=True, text=True)
-            self.assertNotIn("module Ram_1wrs", wrapper.read_text())
+            # --no-main drops the main-RAM macro claim, but auxiliary single-port
+            # memories (BTB) still instantiate the shared Ram_1wrs module.
+            self.assertIn("module Ram_1wrs", wrapper.read_text())
+            self.assertIn('"main": null', metadata.read_text())
 
 
 if __name__ == "__main__":
