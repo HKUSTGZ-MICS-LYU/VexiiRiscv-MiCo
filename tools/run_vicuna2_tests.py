@@ -217,17 +217,17 @@ def check_assembly(asm: str) -> dict:
 def source_paths() -> list[Path]:
     """Record listed software/native/host sources, not a complete SBT dependency closure."""
     files = {ROOT / "sw/Makefile", ROOT / "build.sbt", ROOT / "tools/run_vicuna2_tests.py",
-             ROOT / "tools/vicuna2_sources.py", ROOT / "vicuna2_core/config.mk"}
-    roots = ("sw/MiCo-Lib", "src/main/scala", "src/main/resources/vicuna2", "vicuna2_core/rtl",
-             "vicuna2_core/obi", "vicuna2_core/sva", "vicuna2_core/pulp_common_cells/include",
-             "vicuna2_core/pulp_common_cells/src")
+             ROOT / "tools/vicuna2_sources.py", ROOT / "ext/vicuna2_core/config.mk"}
+    roots = ("sw/MiCo-Lib", "src/main/scala", "src/main/resources/vicuna2", "ext/vicuna2_core/rtl",
+             "ext/vicuna2_core/obi", "ext/vicuna2_core/sva", "ext/vicuna2_core/pulp_common_cells/include",
+             "ext/vicuna2_core/pulp_common_cells/src")
     suffixes = {".c", ".h", ".S", ".s", ".mk", ".ld", ".scala", ".sv", ".svh", ".json"}
     for directory in roots:
         for path in (ROOT / directory).rglob("*"):
             if path.is_file() and path.suffix in suffixes and not {"build", "__pycache__"}.intersection(path.parts):
                 files.add(path)
     files.add(ROOT / SOURCE)
-    files.add(ROOT / "vicuna2_core/cvfpu/src/fpnew_pkg.sv")
+    files.add(ROOT / "ext/vicuna2_core/cvfpu/src/fpnew_pkg.sv")
     files.update((ROOT / "sw/MiCo-Lib/lib/rv32im").glob("*.a"))
     return sorted(files)
 

@@ -27,9 +27,9 @@ object Vicuna2Core {
   def rtlSources(out: File): Seq[String] = lines(new File(out, "sources.f"))
     .filterNot(line => line.isEmpty || line.startsWith("+")) .map(unquote)
   def includeDirectories(repositoryRoot: String = "."): Seq[String] = Seq(
-    "vicuna2_core/rtl", "vicuna2_core/rtl/custom_vfu", "vicuna2_core/sva",
-    "vicuna2_core/pulp_common_cells/include", "vicuna2_core/pulp_common_cells/src",
-    "vicuna2_core/cvfpu/src", "vicuna2_core/obi", "src/main/resources/vicuna2/vendor/cv32e40x")
+    "ext/vicuna2_core/rtl", "ext/vicuna2_core/rtl/custom_vfu", "ext/vicuna2_core/sva",
+    "ext/vicuna2_core/pulp_common_cells/include", "ext/vicuna2_core/pulp_common_cells/src",
+    "ext/vicuna2_core/cvfpu/src", "ext/vicuna2_core/obi", "src/main/resources/vicuna2/vendor/cv32e40x")
     .map(path => new File(repositoryRoot, path).getCanonicalPath)
   def simulatorFlags(repositoryRoot: String = "."): Seq[String] =
     Seq("-DRISCV_ZVE32X", "-Wno-fatal", "-Werror-USERFATAL") ++ includeDirectories(repositoryRoot).map("-I" + _)

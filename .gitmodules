@@ -20,3 +20,6 @@
 [submodule "coralnpu"]
 	path = coralnpu
 	url = https://github.com/Jzjerry/coralnpu.git
+[submodule "ext/vicuna2_core"]
+	path = ext/vicuna2_core
+	url = https://github.com/HKUSTGZ-MICS-LYU/vicuna2_core.git

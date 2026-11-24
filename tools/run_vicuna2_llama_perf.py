@@ -710,7 +710,7 @@ def main(argv: list[str] | None = None) -> int:
                 "plan": plan, "source_sha256": {}, "models": {}, "paper_reference": PAPER_FP32_ATTN,
                 "scope": "estimator-only; representative synthetic kernels, model metadata/qscheme inputs",
                 "git": {"root": git_info(ROOT), "sw": git_info(ROOT / "sw"),
-                        "vicuna2_core": git_info(ROOT / "vicuna2_core"),
+                        "vicuna2_core": git_info(ROOT / "ext/vicuna2_core"),
                         "spinal": git_info(ROOT / "ext/SpinalHDL")}}
     save_json(out / "manifest.json", manifest)
     try:

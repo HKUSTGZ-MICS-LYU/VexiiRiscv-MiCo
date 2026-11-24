@@ -128,7 +128,7 @@ def make_plan(args: argparse.Namespace) -> dict:
         if re.search(r"[\s$#%:;\\'\"`\[\]{}()]",str(path)):
             raise ValueError("Make paths must not contain whitespace or Make/shell metacharacters")
     if out==ROOT or any(out==ROOT/name or ROOT/name in out.parents
-                        for name in ("sw","src","tools","docs","vicuna2_core")):
+                        for name in ("sw","src","tools","docs","ext/vicuna2_core")):
         raise ValueError("output must not be inside source directories")
     main=out/"vicuna2_arch_smoke"
     profile=1 if args.profile=="extended-v1" else 0

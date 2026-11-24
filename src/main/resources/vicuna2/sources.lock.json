@@ -4,7 +4,7 @@
   "upstream": {
     "vicuna2_core": {
       "url": "https://github.com/vproc/vicuna2_core",
-      "commit": "e69ed5ce333dd60b8094a9851f6e31dcf0894b50"
+      "commit": "1a091a158a29ce992d64a406c3c47a0cf5f39a24"
     },
     "cvfpu": {
       "url": "https://github.com/pulp-platform/cvfpu",
@@ -21,57 +21,57 @@
     }
   },
   "compile_sources_before_config": [
-    "vicuna2_core/pulp_common_cells/src/cf_math_pkg.sv",
-    "vicuna2_core/cvfpu/src/fpnew_pkg.sv",
+    "ext/vicuna2_core/pulp_common_cells/src/cf_math_pkg.sv",
+    "ext/vicuna2_core/cvfpu/src/fpnew_pkg.sv",
     "src/main/resources/vicuna2/vendor/cv32e40x/cv32e40x_pkg.sv",
-    "vicuna2_core/obi/obi_pkg.sv",
-    "vicuna2_core/rtl/vproc_pkg.sv"
+    "ext/vicuna2_core/obi/obi_pkg.sv",
+    "ext/vicuna2_core/rtl/vproc_pkg.sv"
   ],
   "compile_sources_after_config": [
-    "vicuna2_core/obi/obi_intf.sv",
-    "vicuna2_core/pulp_common_cells/src/fifo_v3.sv",
+    "ext/vicuna2_core/obi/obi_intf.sv",
+    "ext/vicuna2_core/pulp_common_cells/src/fifo_v3.sv",
     "src/main/resources/vicuna2/vendor/cv32e40x/cv32e40x_ff_one.sv",
-    "vicuna2_core/rtl/vproc_xif.sv",
-    "vicuna2_core/rtl/cv32e40x_div.sv",
-    "vicuna2_core/rtl/vproc_div_shift_clz.sv",
-    "vicuna2_core/rtl/vproc_core.sv",
-    "vicuna2_core/rtl/vproc_vregpack.sv",
-    "vicuna2_core/rtl/vproc_vregunpack.sv",
-    "vicuna2_core/rtl/vproc_alu.sv",
-    "vicuna2_core/rtl/vproc_decoder.sv",
-    "vicuna2_core/rtl/vproc_dispatcher.sv",
-    "vicuna2_core/rtl/vproc_div.sv",
-    "vicuna2_core/rtl/vproc_elem.sv",
-    "vicuna2_core/rtl/vproc_fpu.sv",
-    "vicuna2_core/rtl/vproc_lsu.sv",
-    "vicuna2_core/rtl/vproc_lsu_extension.sv",
-    "vicuna2_core/rtl/vproc_mul.sv",
-    "vicuna2_core/rtl/vproc_mul_block.sv",
-    "vicuna2_core/rtl/vproc_zvbb.sv",
-    "vicuna2_core/rtl/vproc_zvbc.sv",
-    "vicuna2_core/rtl/vproc_pending_wr.sv",
-    "vicuna2_core/rtl/vproc_pipeline.sv",
-    "vicuna2_core/rtl/vproc_pipeline_wrapper.sv",
-    "vicuna2_core/rtl/vproc_queue.sv",
-    "vicuna2_core/rtl/vproc_queue_dyn_flow.sv",
-    "vicuna2_core/rtl/vproc_result.sv",
-    "vicuna2_core/rtl/vproc_sld.sv",
-    "vicuna2_core/rtl/vproc_unit_mux.sv",
-    "vicuna2_core/rtl/vproc_unit_wrapper.sv",
-    "vicuna2_core/rtl/vproc_vregfile.sv",
-    "vicuna2_core/rtl/vproc_vreg_wr_mux.sv",
-    "vicuna2_core/rtl/custom_vfu/vproc_custom_vfu.sv",
-    "vicuna2_core/rtl/custom_vfu/vproc_custom_decoder.sv",
+    "ext/vicuna2_core/rtl/vproc_xif.sv",
+    "ext/vicuna2_core/rtl/cv32e40x_div.sv",
+    "ext/vicuna2_core/rtl/vproc_div_shift_clz.sv",
+    "ext/vicuna2_core/rtl/vproc_core.sv",
+    "ext/vicuna2_core/rtl/vproc_vregpack.sv",
+    "ext/vicuna2_core/rtl/vproc_vregunpack.sv",
+    "ext/vicuna2_core/rtl/vproc_alu.sv",
+    "ext/vicuna2_core/rtl/vproc_decoder.sv",
+    "ext/vicuna2_core/rtl/vproc_dispatcher.sv",
+    "ext/vicuna2_core/rtl/vproc_div.sv",
+    "ext/vicuna2_core/rtl/vproc_elem.sv",
+    "ext/vicuna2_core/rtl/vproc_fpu.sv",
+    "ext/vicuna2_core/rtl/vproc_lsu.sv",
+    "ext/vicuna2_core/rtl/vproc_lsu_extension.sv",
+    "ext/vicuna2_core/rtl/vproc_mul.sv",
+    "ext/vicuna2_core/rtl/vproc_mul_block.sv",
+    "ext/vicuna2_core/rtl/vproc_zvbb.sv",
+    "ext/vicuna2_core/rtl/vproc_zvbc.sv",
+    "ext/vicuna2_core/rtl/vproc_pending_wr.sv",
+    "ext/vicuna2_core/rtl/vproc_pipeline.sv",
+    "ext/vicuna2_core/rtl/vproc_pipeline_wrapper.sv",
+    "ext/vicuna2_core/rtl/vproc_queue.sv",
+    "ext/vicuna2_core/rtl/vproc_queue_dyn_flow.sv",
+    "ext/vicuna2_core/rtl/vproc_result.sv",
+    "ext/vicuna2_core/rtl/vproc_sld.sv",
+    "ext/vicuna2_core/rtl/vproc_unit_mux.sv",
+    "ext/vicuna2_core/rtl/vproc_unit_wrapper.sv",
+    "ext/vicuna2_core/rtl/vproc_vregfile.sv",
+    "ext/vicuna2_core/rtl/vproc_vreg_wr_mux.sv",
+    "ext/vicuna2_core/rtl/custom_vfu/vproc_custom_vfu.sv",
+    "ext/vicuna2_core/rtl/custom_vfu/vproc_custom_decoder.sv",
     "src/main/resources/vicuna2/Vicuna2CoreWrapper.sv"
   ],
   "include_dirs": [
-    "vicuna2_core/rtl",
-    "vicuna2_core/rtl/custom_vfu",
-    "vicuna2_core/sva",
-    "vicuna2_core/pulp_common_cells/include",
-    "vicuna2_core/pulp_common_cells/src",
-    "vicuna2_core/cvfpu/src",
-    "vicuna2_core/obi",
+    "ext/vicuna2_core/rtl",
+    "ext/vicuna2_core/rtl/custom_vfu",
+    "ext/vicuna2_core/sva",
+    "ext/vicuna2_core/pulp_common_cells/include",
+    "ext/vicuna2_core/pulp_common_cells/src",
+    "ext/vicuna2_core/cvfpu/src",
+    "ext/vicuna2_core/obi",
     "src/main/resources/vicuna2/vendor/cv32e40x"
   ],
   "defines": [
@@ -79,11 +79,11 @@
   ],
   "files": [
     {
-      "path": "vicuna2_core/pulp_common_cells/src/cf_math_pkg.sv",
+      "path": "ext/vicuna2_core/pulp_common_cells/src/cf_math_pkg.sv",
       "sha256": "bbf0614771ceb9526356bb8e5234787324ef215884bc11b4aa27e91fc3cc8910"
     },
     {
-      "path": "vicuna2_core/cvfpu/src/fpnew_pkg.sv",
+      "path": "ext/vicuna2_core/cvfpu/src/fpnew_pkg.sv",
       "sha256": "2abe80eb1ef173f4d2dacd68b29a11d3038b86dbd682f2fdff0203df11a2b9af"
     },
     {
@@ -91,19 +91,19 @@
       "sha256": "af52839b71b6c68fdd1891d453f75b7fddf2000c3d2231ee67ce9e33333b722c"
     },
     {
-      "path": "vicuna2_core/obi/obi_pkg.sv",
+      "path": "ext/vicuna2_core/obi/obi_pkg.sv",
       "sha256": "35e82323af482fb0e46c6539756f3319ee489fe2cf977818c118d69d489047fa"
     },
     {
-      "path": "vicuna2_core/rtl/vproc_pkg.sv",
+      "path": "ext/vicuna2_core/rtl/vproc_pkg.sv",
       "sha256": "2f53faaa86b1e228a25f5c527c74b5d79fe06b439bbeb822b8403974c9d09e1a"
     },
     {
-      "path": "vicuna2_core/obi/obi_intf.sv",
+      "path": "ext/vicuna2_core/obi/obi_intf.sv",
       "sha256": "62a8f34462953233827ad2f606f9b1014e433385abe6a5db6bd9e9e97e17db15"
     },
     {
-      "path": "vicuna2_core/pulp_common_cells/src/fifo_v3.sv",
+      "path": "ext/vicuna2_core/pulp_common_cells/src/fifo_v3.sv",
       "sha256": "861ea44cbd3129731b77977da36fb0dac1a1350d7df664a1b4310423e7d272bc"
     },
     {
@@ -111,127 +111,127 @@
       "sha256": "8b75417156f5450eefd1db6df40cdceab2ba391411a90fc97af0bbde571c8cef"
     },
     {
-      "path": "vicuna2_core/rtl/vproc_xif.sv",
+      "path": "ext/vicuna2_core/rtl/vproc_xif.sv",
       "sha256": "f4bcabdb1298c3d2e9210be4aa5f1b91f39a3947572953cfcd93ff86cb5bd1a5"
     },
     {
-      "path": "vicuna2_core/rtl/cv32e40x_div.sv",
+      "path": "ext/vicuna2_core/rtl/cv32e40x_div.sv",
       "sha256": "42b954a02128ed69dc6a688f498113bfc0d203cacdaf99a8feb5f796b4d33bcd"
     },
     {
-      "path": "vicuna2_core/rtl/vproc_div_shift_clz.sv",
+      "path": "ext/vicuna2_core/rtl/vproc_div_shift_clz.sv",
       "sha256": "b36a4e8aea34994f7c1edb0f3b01fa7c47466e7b6bd5402fea200c5eab116676"
     },
     {
-      "path": "vicuna2_core/rtl/vproc_core.sv",
+      "path": "ext/vicuna2_core/rtl/vproc_core.sv",
       "sha256": "121cb7b103814974f3bc70f6f7f530d4835452c8a71117fdc0948ce16e65999b"
     },
     {
-      "path": "vicuna2_core/rtl/vproc_vregpack.sv",
+      "path": "ext/vicuna2_core/rtl/vproc_vregpack.sv",
       "sha256": "58b0cf5271fa3bb26e74e46b9170d5d428f3f5c33133720d8e138a6ab5016847"
     },
     {
-      "path": "vicuna2_core/rtl/vproc_vregunpack.sv",
+      "path": "ext/vicuna2_core/rtl/vproc_vregunpack.sv",
       "sha256": "1c03c4c2790d6782602bd85a095415945987cf7bfd7c3a7fe99bdf6894b562c5"
     },
     {
-      "path": "vicuna2_core/rtl/vproc_alu.sv",
+      "path": "ext/vicuna2_core/rtl/vproc_alu.sv",
       "sha256": "25d997a4af088ab0581c6320dd8bfd3f317253c4fcef339d84ebe9b1a1d7559e"
     },
     {
-      "path": "vicuna2_core/rtl/vproc_decoder.sv",
+      "path": "ext/vicuna2_core/rtl/vproc_decoder.sv",
       "sha256": "edd4c1bcbff286776ea3bffbc1a890c79144a4f919ed29cf8bb3138ab47f97ce"
     },
     {
-      "path": "vicuna2_core/rtl/vproc_dispatcher.sv",
+      "path": "ext/vicuna2_core/rtl/vproc_dispatcher.sv",
       "sha256": "46afa1bad92ba808cb35278e3dcd48e31c3667a6918153e6e39cc35b1b9bc6df"
     },
     {
-      "path": "vicuna2_core/rtl/vproc_div.sv",
+      "path": "ext/vicuna2_core/rtl/vproc_div.sv",
       "sha256": "8355f3b4a92cc7fb5cadd933d399645c4dc619a2d93a8a633aa35b79730677e9"
     },
     {
-      "path": "vicuna2_core/rtl/vproc_elem.sv",
+      "path": "ext/vicuna2_core/rtl/vproc_elem.sv",
       "sha256": "49ab9dfe59b1308909633a39b27101bfaf6aab2857d58d8d2ea13497424e47ce"
     },
     {
-      "path": "vicuna2_core/rtl/vproc_fpu.sv",
+      "path": "ext/vicuna2_core/rtl/vproc_fpu.sv",
       "sha256": "fc2be66df5c3bc71d775dcdedbff4ae8861930245315e308a5d7dd2c625588df"
     },
     {
-      "path": "vicuna2_core/rtl/vproc_lsu.sv",
+      "path": "ext/vicuna2_core/rtl/vproc_lsu.sv",
       "sha256": "32fbea37d48369eba28e26124bd3df7e5352c4d2d856b0866f9cc16737b536d2"
     },
     {
-      "path": "vicuna2_core/rtl/vproc_lsu_extension.sv",
+      "path": "ext/vicuna2_core/rtl/vproc_lsu_extension.sv",
       "sha256": "56e258c4ecbe1bdbf96be828bea670324b4a81c7e33ceb6b2d3aba4fffb3f7d4"
     },
     {
-      "path": "vicuna2_core/rtl/vproc_mul.sv",
+      "path": "ext/vicuna2_core/rtl/vproc_mul.sv",
       "sha256": "335d1bc5f9977d19a909d95ca38b10cd3b289cc65bef325f6641ca373a90d3ec"
     },
     {
-      "path": "vicuna2_core/rtl/vproc_mul_block.sv",
+      "path": "ext/vicuna2_core/rtl/vproc_mul_block.sv",
       "sha256": "8ab4bcffb31058711e8f29adffe826565a523ee2476cea38a85024a309c9995a"
     },
     {
-      "path": "vicuna2_core/rtl/vproc_zvbb.sv",
+      "path": "ext/vicuna2_core/rtl/vproc_zvbb.sv",
       "sha256": "42256ef95a0213303b26a94f061214f9820e8087102f9c3b1e60db362f722707"
     },
     {
-      "path": "vicuna2_core/rtl/vproc_zvbc.sv",
+      "path": "ext/vicuna2_core/rtl/vproc_zvbc.sv",
       "sha256": "4368bfd676c9e0644fbd9b3e43c1bc7d0e8346eceae0e588b18af4cc986b85ed"
     },
     {
-      "path": "vicuna2_core/rtl/vproc_pending_wr.sv",
+      "path": "ext/vicuna2_core/rtl/vproc_pending_wr.sv",
       "sha256": "aa536e9ead31146ddd44c32aa2f88b652e50df68074365575715174827538c17"
     },
     {
-      "path": "vicuna2_core/rtl/vproc_pipeline.sv",
+      "path": "ext/vicuna2_core/rtl/vproc_pipeline.sv",
       "sha256": "7cdf7aa173ef7f5a9ab0f7ca74ab04dcac1b165d86b427cb67f2f8ac46eabd14"
     },
     {
-      "path": "vicuna2_core/rtl/vproc_pipeline_wrapper.sv",
+      "path": "ext/vicuna2_core/rtl/vproc_pipeline_wrapper.sv",
       "sha256": "5b18fddcd4953489ecd793b05f281626dac5fd85ddd0240f2c29fd0fadc9719a"
     },
     {
-      "path": "vicuna2_core/rtl/vproc_queue.sv",
+      "path": "ext/vicuna2_core/rtl/vproc_queue.sv",
       "sha256": "c6bef91a14ee5cd39d2c1de718a442b14d0d7e4233a78a2c748486faec833bfb"
     },
     {
-      "path": "vicuna2_core/rtl/vproc_queue_dyn_flow.sv",
+      "path": "ext/vicuna2_core/rtl/vproc_queue_dyn_flow.sv",
       "sha256": "c7979d28878830235066153cde8747af8c441480129c125a6953e75f07d9c03f"
     },
     {
-      "path": "vicuna2_core/rtl/vproc_result.sv",
+      "path": "ext/vicuna2_core/rtl/vproc_result.sv",
       "sha256": "7c69007c3612fb0765f6dd0d3499f87f1fb5a3a67d47f2b696708980e02e1a2e"
     },
     {
-      "path": "vicuna2_core/rtl/vproc_sld.sv",
+      "path": "ext/vicuna2_core/rtl/vproc_sld.sv",
       "sha256": "d00cfc57968f477e57318d3bf0cb653c3f654dd38ef499934be13d5654fa75d3"
     },
     {
-      "path": "vicuna2_core/rtl/vproc_unit_mux.sv",
+      "path": "ext/vicuna2_core/rtl/vproc_unit_mux.sv",
       "sha256": "c0061fe1935855716422ae2df3a895faedca780f1656761ec7b1be19ad786bfd"
     },
     {
-      "path": "vicuna2_core/rtl/vproc_unit_wrapper.sv",
+      "path": "ext/vicuna2_core/rtl/vproc_unit_wrapper.sv",
       "sha256": "0356daa4bded148fe1770acc250d38f310997c84bab50ba656c073e9e85e907f"
     },
     {
-      "path": "vicuna2_core/rtl/vproc_vregfile.sv",
+      "path": "ext/vicuna2_core/rtl/vproc_vregfile.sv",
       "sha256": "c46ed0ea30e74ae6139d0bf0c278204d236db1a83aa7ceab314096fb8b58e42a"
     },
     {
-      "path": "vicuna2_core/rtl/vproc_vreg_wr_mux.sv",
+      "path": "ext/vicuna2_core/rtl/vproc_vreg_wr_mux.sv",
       "sha256": "c59a23b6a6037f7ab6a1c37a2b5fa8c00efa69c7c727ab1d044d0910c957caa6"
     },
     {
-      "path": "vicuna2_core/rtl/custom_vfu/vproc_custom_vfu.sv",
+      "path": "ext/vicuna2_core/rtl/custom_vfu/vproc_custom_vfu.sv",
       "sha256": "8c6ddabb9df1c860bbd8aa9818cc9215216377fc83bfafa8f8cfeae286e8c9dc"
     },
     {
-      "path": "vicuna2_core/rtl/custom_vfu/vproc_custom_decoder.sv",
+      "path": "ext/vicuna2_core/rtl/custom_vfu/vproc_custom_decoder.sv",
       "sha256": "6559f05e7fec7de6fe4ed166f150b6a58ae243c4dc9b0709e99ac461ffccd8aa"
     },
     {
@@ -239,35 +239,35 @@
       "sha256": "cf47ddf284bb398720018e659301fd53507d19ffd723a7a2da3345287ef41fde"
     },
     {
-      "path": "vicuna2_core/config.mk",
+      "path": "ext/vicuna2_core/config.mk",
       "sha256": "cc169ccf02ac914d4d9cacd1c8227156a4c00018d1007c56e02165192b714183"
     },
     {
-      "path": "vicuna2_core/Bender.yml",
+      "path": "ext/vicuna2_core/Bender.yml",
       "sha256": "3203a896501ab85b9db41ef51c1c5c1557245b79e4c6a068b4d892450510dcbf"
     },
     {
-      "path": "vicuna2_core/CMakeLists.txt",
+      "path": "ext/vicuna2_core/CMakeLists.txt",
       "sha256": "f3a8622b8a1b0675bd206c2a31efa0faefc6eb4c66297446f9c6b28c391500cb"
     },
     {
-      "path": "vicuna2_core/pulp_common_cells/include/common_cells/assertions.svh",
+      "path": "ext/vicuna2_core/pulp_common_cells/include/common_cells/assertions.svh",
       "sha256": "d39c7afa893656e235b0019233c1bcf12491cd421639791c827cc53236bd4841"
     },
     {
-      "path": "vicuna2_core/pulp_common_cells/include/common_cells/registers.svh",
+      "path": "ext/vicuna2_core/pulp_common_cells/include/common_cells/registers.svh",
       "sha256": "532dfd1723d2936421b921235abdafcc8ca407990224992ca13575fdb620053a"
     },
     {
-      "path": "vicuna2_core/pulp_common_cells/LICENSE",
+      "path": "ext/vicuna2_core/pulp_common_cells/LICENSE",
       "sha256": "6527a46225891b976fa94f634f6ee0cd22e1c7129d6f11c5c98c997627625fc7"
     },
     {
-      "path": "vicuna2_core/cvfpu/LICENSE.apache",
+      "path": "ext/vicuna2_core/cvfpu/LICENSE.apache",
       "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
     },
     {
-      "path": "vicuna2_core/cvfpu/LICENSE.solderpad",
+      "path": "ext/vicuna2_core/cvfpu/LICENSE.solderpad",
       "sha256": "93b73d82e2a9049adbee0a6c4c3327fdcaa5acdb2217e669e196bb3c60c2b0e1"
     },
     {
@@ -279,31 +279,31 @@
       "sha256": "d305d8fadcc0624b29e06929ff3e7e67385b097f7db2f5adbeab56f849389768"
     },
     {
-      "path": "vicuna2_core/sva/vproc_core_sva.svh",
+      "path": "ext/vicuna2_core/sva/vproc_core_sva.svh",
       "sha256": "62c160e437025910308e9061d4313c4b5e5529bc1e935f78d26064f219adef31"
     },
     {
-      "path": "vicuna2_core/sva/vproc_lsu_sva.svh",
+      "path": "ext/vicuna2_core/sva/vproc_lsu_sva.svh",
       "sha256": "9ccda9e85532656a566393c7a9b44cc083bc4d10bd0b7bcad3bfc5c4ec4f8c12"
     },
     {
-      "path": "vicuna2_core/sva/vproc_lsu_extension_sva.svh",
+      "path": "ext/vicuna2_core/sva/vproc_lsu_extension_sva.svh",
       "sha256": "67ed3a24e4638f525eee44c7bc39bfde1921f03374b935b4da60d5171e9c4987"
     },
     {
-      "path": "vicuna2_core/sva/vproc_pipeline_sva.svh",
+      "path": "ext/vicuna2_core/sva/vproc_pipeline_sva.svh",
       "sha256": "93c880973da49b6b8065456aae830b09ee11bb89fd07cc719eb6247f73782c42"
     },
     {
-      "path": "vicuna2_core/sva/vproc_result_sva.svh",
+      "path": "ext/vicuna2_core/sva/vproc_result_sva.svh",
       "sha256": "749db8232803284d009a5917cde8d1a2c2ccc7d3ac5cdf88cc360b0f12c9a2cd"
     },
     {
-      "path": "vicuna2_core/sva/vproc_vregpack_sva.svh",
+      "path": "ext/vicuna2_core/sva/vproc_vregpack_sva.svh",
       "sha256": "9e1329545e39e35b2e75ac017cff4dd416fcaf9a74a6fe64896e8e7aef0c4516"
     },
     {
-      "path": "vicuna2_core/sva/vproc_vregunpack_sva.svh",
+      "path": "ext/vicuna2_core/sva/vproc_vregunpack_sva.svh",
       "sha256": "9f10bc65bafa5dd91607c813b984eb9ac0269f02369152782bace62f38652016"
     }
   ]

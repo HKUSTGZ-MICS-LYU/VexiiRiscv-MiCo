@@ -32,11 +32,11 @@ CV32_URL = "https://github.com/openhwgroup/cv32e40x"
 # Compile order is explicit: packages, generated config, interfaces, then modules.
 # fpnew_pkg is necessary even for integer-only vproc_pkg. VDIV is NOT removed.
 PREFIX_SOURCES = (
-    "vicuna2_core/pulp_common_cells/src/cf_math_pkg.sv",
-    "vicuna2_core/cvfpu/src/fpnew_pkg.sv",
+    "ext/vicuna2_core/pulp_common_cells/src/cf_math_pkg.sv",
+    "ext/vicuna2_core/cvfpu/src/fpnew_pkg.sv",
     str(VENDOR / "cv32e40x_pkg.sv"),
-    "vicuna2_core/obi/obi_pkg.sv",
-    "vicuna2_core/rtl/vproc_pkg.sv",
+    "ext/vicuna2_core/obi/obi_pkg.sv",
+    "ext/vicuna2_core/rtl/vproc_pkg.sv",
 )
 RTL_SOURCES = (
     "vproc_xif.sv", "cv32e40x_div.sv", "vproc_div_shift_clz.sv",
@@ -52,25 +52,25 @@ RTL_SOURCES = (
     "custom_vfu/vproc_custom_decoder.sv",
 )
 SUFFIX_SOURCES = (
-    "vicuna2_core/obi/obi_intf.sv",
-    "vicuna2_core/pulp_common_cells/src/fifo_v3.sv",
+    "ext/vicuna2_core/obi/obi_intf.sv",
+    "ext/vicuna2_core/pulp_common_cells/src/fifo_v3.sv",
     str(VENDOR / "cv32e40x_ff_one.sv"),
-    *("vicuna2_core/rtl/" + name for name in RTL_SOURCES),
+    *("ext/vicuna2_core/rtl/" + name for name in RTL_SOURCES),
     str(WRAPPER),
 )
 INCLUDE_DIRS = (
-    "vicuna2_core/rtl", "vicuna2_core/rtl/custom_vfu", "vicuna2_core/sva",
-    "vicuna2_core/pulp_common_cells/include", "vicuna2_core/pulp_common_cells/src",
-    "vicuna2_core/cvfpu/src", "vicuna2_core/obi", str(VENDOR),
+    "ext/vicuna2_core/rtl", "ext/vicuna2_core/rtl/custom_vfu", "ext/vicuna2_core/sva",
+    "ext/vicuna2_core/pulp_common_cells/include", "ext/vicuna2_core/pulp_common_cells/src",
+    "ext/vicuna2_core/cvfpu/src", "ext/vicuna2_core/obi", str(VENDOR),
 )
 AUXILIARY = (
-    "vicuna2_core/config.mk", "vicuna2_core/Bender.yml", "vicuna2_core/CMakeLists.txt",
-    "vicuna2_core/pulp_common_cells/include/common_cells/assertions.svh",
-    "vicuna2_core/pulp_common_cells/include/common_cells/registers.svh",
-    "vicuna2_core/pulp_common_cells/LICENSE", "vicuna2_core/cvfpu/LICENSE.apache",
-    "vicuna2_core/cvfpu/LICENSE.solderpad", str(VENDOR / "LICENSE"),
+    "ext/vicuna2_core/config.mk", "ext/vicuna2_core/Bender.yml", "ext/vicuna2_core/CMakeLists.txt",
+    "ext/vicuna2_core/pulp_common_cells/include/common_cells/assertions.svh",
+    "ext/vicuna2_core/pulp_common_cells/include/common_cells/registers.svh",
+    "ext/vicuna2_core/pulp_common_cells/LICENSE", "ext/vicuna2_core/cvfpu/LICENSE.apache",
+    "ext/vicuna2_core/cvfpu/LICENSE.solderpad", str(VENDOR / "LICENSE"),
     str(VENDOR / "cv32e40x_div.reference.sv"),
-    *("vicuna2_core/sva/" + name for name in (
+    *("ext/vicuna2_core/sva/" + name for name in (
         "vproc_core_sva.svh", "vproc_lsu_sva.svh", "vproc_lsu_extension_sva.svh",
         "vproc_pipeline_sva.svh", "vproc_result_sva.svh",
         "vproc_vregpack_sva.svh", "vproc_vregunpack_sva.svh")),
@@ -97,9 +97,9 @@ def snapshot() -> dict:
         "schema": 1,
         "description": "Reviewed local source bytes, including explicit native integration fixes; not a claim of pristine upstream RTL.",
         "upstream": {
-            "vicuna2_core": {"url": "https://github.com/vproc/vicuna2_core", "commit": git_head("vicuna2_core")},
-            "cvfpu": {"url": "https://github.com/pulp-platform/cvfpu", "commit": git_head("vicuna2_core/cvfpu")},
-            "common_cells": {"url": "https://github.com/pulp-platform/common_cells", "commit": git_head("vicuna2_core/pulp_common_cells")},
+            "vicuna2_core": {"url": "https://github.com/vproc/vicuna2_core", "commit": git_head("ext/vicuna2_core")},
+            "cvfpu": {"url": "https://github.com/pulp-platform/cvfpu", "commit": git_head("ext/vicuna2_core/cvfpu")},
+            "common_cells": {"url": "https://github.com/pulp-platform/common_cells", "commit": git_head("ext/vicuna2_core/pulp_common_cells")},
             "cv32e40x": {"url": CV32_URL, "commit": CV32_COMMIT, "license": "SHL-0.51"},
         },
         "compile_sources_before_config": list(PREFIX_SOURCES),
@@ -140,7 +140,7 @@ def verify(lock_path: Path = LOCK) -> dict:
 def output_path(value: str) -> Path:
     out = Path(value).expanduser().resolve()
     # Never generate over a source directory, its descendants, or repo root.
-    forbidden = [ROOT, ROOT / "vicuna2_core", ROOT / "src", ROOT / "tools"]
+    forbidden = [ROOT, ROOT / "ext/vicuna2_core", ROOT / "src", ROOT / "tools"]
     if out == ROOT or any(out == item or item in out.parents for item in forbidden[1:]):
         raise ValueError(f"Output must be an isolated build directory, not {out}")
     out.mkdir(parents=True, exist_ok=True)
@@ -173,7 +173,7 @@ def generate(out: Path, *, vreg_w: int = 128, vlane_w: int = 32,
     # avoids that upstream issue even when the requested output contains spaces.
     with tempfile.TemporaryDirectory(prefix="vicuna2-config-", dir="/tmp") as temp:
         generated = Path(temp) / "vproc_config.sv"
-        command = ["make", "--no-print-directory", "-f", str(ROOT / "vicuna2_core/config.mk"),
+        command = ["make", "--no-print-directory", "-f", str(ROOT / "ext/vicuna2_core/config.mk"),
                    f"VPROC_CONFIG_PKG={generated}", "VPROC_CONFIG=dual-zve32x",
                    f"VREG_W={vreg_w}", f"VLANE_W={vlane_w}", f"VMEM_W={vmem_w}",
                    "VPORT_POLICY=some", "TIMEPRED=0", str(generated)]

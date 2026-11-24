@@ -29,9 +29,9 @@ class SourceLockTests(unittest.TestCase):
             self.assertTrue(any(Path(path).name == name for path in sources), name)
         self.assertFalse(any("reference" in path for path in sources))
         self.assertEqual(GEN.DEFINES, ("RISCV_ZVE32X",))
-        self.assertEqual(set((ROOT / "vicuna2_core/rtl").rglob("*.sv")),
-                         {ROOT / "vicuna2_core/rtl" / name for name in GEN.RTL_SOURCES} |
-                         {ROOT / "vicuna2_core/rtl/vproc_pkg.sv"})
+        self.assertEqual(set((ROOT / "ext/vicuna2_core/rtl").rglob("*.sv")),
+                         {ROOT / "ext/vicuna2_core/rtl" / name for name in GEN.RTL_SOURCES} |
+                         {ROOT / "ext/vicuna2_core/rtl/vproc_pkg.sv"})
 
     def test_official_package_is_full_and_pinned(self):
         package = (ROOT / GEN.VENDOR / "cv32e40x_pkg.sv").read_text()
@@ -78,7 +78,7 @@ class SourceLockTests(unittest.TestCase):
 @unittest.skipUnless(shutil.which("make"), "local make is required")
 class ConfigurationTests(unittest.TestCase):
     def test_default_config_order_hashes_and_no_upstream_write(self):
-        upstream = ROOT / "vicuna2_core/vproc_config.sv"
+        upstream = ROOT / "ext/vicuna2_core/vproc_config.sv"
         before = upstream.read_bytes() if upstream.exists() else None
         with tempfile.TemporaryDirectory(prefix="vicuna2 output space ") as directory:
             out = Path(directory)
@@ -91,7 +91,7 @@ class ConfigurationTests(unittest.TestCase):
             paths = [item["path"] for item in manifest["sources"]]
             self.assertTrue(all(Path(path).is_absolute() for path in paths))
             self.assertLess(paths.index(str(out / "vproc_config.sv")),
-                            paths.index(str(ROOT / "vicuna2_core/rtl/vproc_core.sv")))
+                            paths.index(str(ROOT / "ext/vicuna2_core/rtl/vproc_core.sv")))
             for item in manifest["sources"]:
                 self.assertEqual(item["sha256"], GEN.digest(Path(item["path"])))
             self.assertEqual(manifest["configuration"]["name"], "dual-zve32x")
@@ -143,7 +143,7 @@ class ConfigurationTests(unittest.TestCase):
         self.assertEqual(command[0], "make")
         target = next(arg.split("=", 1)[1] for arg in command if arg.startswith("VPROC_CONFIG_PKG="))
         self.assertTrue(Path(target).is_absolute())
-        self.assertNotEqual(Path(kwargs["cwd"]), ROOT / "vicuna2_core")
+        self.assertNotEqual(Path(kwargs["cwd"]), ROOT / "ext/vicuna2_core")
         self.assertIn("VPROC_CONFIG=dual-zve32x", command)
         self.assertNotIn("cmake", " ".join(command).lower())
 
@@ -168,7 +168,7 @@ class ConfigurationTests(unittest.TestCase):
                                 text=True, capture_output=True)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("--out", result.stderr)
-        for value in (ROOT, ROOT / "vicuna2_core/generated", ROOT / GEN.RESOURCES / "generated",
+        for value in (ROOT, ROOT / "ext/vicuna2_core/generated", ROOT / GEN.RESOURCES / "generated",
                       ROOT / "tools/build"):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 GEN.output_path(str(value))
