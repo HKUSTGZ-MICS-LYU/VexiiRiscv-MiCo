@@ -117,6 +117,33 @@ class MiCoSoc(p : MiCoSocParam) extends Component {
       bus.setDownConnection(a = StreamPipe.S2M)
     }
 
+    val vicuna2Memory = p.vexii.withVicuna2 generate new TilelinkVicuna2Fiber(
+      p.vexii.vicuna2MemWidth,
+      Seq(BigInt("80000000", 16) -> p.ramBytes) ++
+        (if (p.sparseMem) Seq(BigInt("82000000", 16) -> BigInt("10000000", 16)) else Nil)) {
+      mainBus << bus
+      bus.setDownConnection(a = StreamPipe.S2M)
+    }
+    val vicuna2Connect = p.vexii.withVicuna2 generate (Fiber patch new Area {
+      val rvv = cpu.logic.core.host[vexiiriscv.execute.cvxif.Vicuna2Plugin]
+      val native = new vexiiriscv.execute.cvxif.Vicuna2Core(rvv.parameter)
+      native.io.xif <> rvv.logic.xif
+      native.io.csr <> rvv.vector.csr
+      vicuna2Memory.logic.obi <> native.io.obi
+      // On the cycle a vsetvl/xreg/lsu result handshakes on xif.result,
+      // instr_owned_q[result.id] is still asserted until the next clock edge,
+      // keeping busy_o high for one extra cycle even when all vector pipelines,
+      // RF writes and OBI transactions have already drained.
+      val retiringMask = native.io.xif.result.fire.mux(
+        UIntToOh(native.io.xif.result.id, 1 << rvv.parameter.xif.idWidth),
+        B(0, (1 << rvv.parameter.xif.idWidth) bits))
+      val otherActiveIds = (native.io.activeIds & ~retiringMask).orR
+      val datapathBusy = native.io.rfPending || native.io.pendingLoad ||
+        native.io.pendingStore || !vicuna2Memory.logic.idle
+      rvv.logic.nativeIdle := !datapathBusy && (!native.io.busy || !otherActiveIds)
+      rvv.logic.faultTval := vicuna2Memory.logic.faultAddress
+    })
+
     // Private 128-bit VRAM window for contiguous vector memory slots; attached
     // to memBus below so the CPU can initialize/read the same data.
     val coralRvvVram = p.vexii.withCoralRvvVram generate new CoralRvvVectorSramFiber(

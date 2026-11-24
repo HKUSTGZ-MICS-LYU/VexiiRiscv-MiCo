@@ -19,7 +19,7 @@ import vexiiriscv.fetch.{FetchCachelessAxi4Plugin, FetchCachelessPlugin, FetchCa
 import vexiiriscv.memory.{MmuPortParameter, MmuSpec, MmuStorageLevel, MmuStorageParameter, PmpParam, PmpPlugin, PmpPortParameter, ShadowMmuPlugin, TranslatedDBusAccessPlugin}
 import vexiiriscv.misc._
 import vexiiriscv.prediction.{LearnCmd, LearnPlugin}
-import vexiiriscv.riscv.{FloatRegFile, IntRegFile}
+import vexiiriscv.riscv.{FloatRegFile, IntRegFile, RD, RS1, RS2}
 import vexiiriscv.schedule.DispatchPlugin
 import vexiiriscv.test.WhiteboxerPlugin
 
@@ -182,6 +182,12 @@ class ParamSimple() {
   var bootMemClear = false
   var mulKeepSrc = false
   var withCfu = false
+  var withCvXIf = false
+  var withVicuna2 = false
+  var vicuna2Vlen = 128
+  var vicuna2LaneWidth = 32
+  var vicuna2MemWidth = 32
+  var vicuna2FenceManaged = false
   // Development gate; not an ISA conformance declaration.
   var withCoralRvvExperimental = false
   var withCoralRvvMemory = false
@@ -789,6 +795,12 @@ class ParamSimple() {
     opt[Unit]("with-sstc") action { (v, c) => addISA("sstc") }
     opt[Unit]("with-cfu") action { (v, c) => withCfu = true }
     opt[Unit]("with-coral-rvv-experimental") action { (v, c) => withCoralRvvExperimental = true } text("Enable experimental Coral RVV bridge (accept-queued, not complete Zve32x)")
+    opt[Unit]("with-cvx-if") action { (v, c) => withCvXIf = true } text("Expose the serialized legacy CV-X-IF host (custom2 when not using Vicuna2)")
+    opt[Unit]("mico-vicuna2") action { (v, c) => withVicuna2 = true; withCvXIf = true } text("Enable experimental Vicuna2 integer vectors (not complete Zve32x)")
+    opt[Int]("vicuna2-vlen") action { (v, c) => vicuna2Vlen = v }
+    opt[Int]("vicuna2-lane-width") action { (v, c) => vicuna2LaneWidth = v }
+    opt[Int]("vicuna2-mem-width") action { (v, c) => vicuna2MemWidth = v }
+    opt[Unit]("vicuna2-fence-managed") action { (v, c) => vicuna2FenceManaged = true } text("Allow non-coherent CPU L1 caches; vector-side visibility is the programmer's fence responsibility")
     opt[Unit]("with-coral-rvv-external") action { (v, c) => withCoralRvvExternal = true } text("Expose RVV control interface for a separately instantiated coprocessor (implies the bridge)")
     opt[Unit]("with-coral-rvv-memory") action { (v, c) => withCoralRvvMemory = true } text("Enable Coral vector memory (implies the bridge)")
     opt[Unit]("coral-rvv-software-cache-maintenance") action { (v, c) => coralRvvSoftwareCacheMaintenance = true } text("Opt in to software-managed shared buffers with non-coherent LSU L1 and local Zicbom; no L2/Hub/VRAM")
@@ -838,6 +850,18 @@ class ParamSimple() {
     val plugins = ArrayBuffer[Hostable]()
     fixCoralRvvParams()
     require(coralRvvVramBytes >= 0, "coral-rvv-vram-kbytes must be non-negative")
+    if (withVicuna2) {
+      withCvXIf = true
+      require(!withCoralRvvExperimental, "Vicuna2 and Coral RVV are mutually exclusive")
+      require(xlen == 32 && hartCount == 1, "Vicuna2 currently requires RV32 and one hart")
+      require(!withMmu && pmpParam.pmpSize == 0, "Vicuna2 currently requires no MMU or PMP")
+      require(!privParam.withUser && !privParam.withSupervisor && !privParam.withHypervisor,
+        "Vicuna2 currently supports machine mode only")
+      require(!privParam.withDebug, "Vicuna2 debug entry drain is not yet supported")
+      require(!lsuL1Enable || lsuL1Coherency || vicuna2FenceManaged,
+        "Vicuna2 requires cacheless, coherent LSU L1, or --vicuna2-fence-managed")
+      execute.cvxif.Vicuna2Parameter(vicuna2Vlen, vicuna2LaneWidth, vicuna2MemWidth)
+    }
     if(withCoralRvvExperimental) {
       require(xlen == 32 && hartCount == 1, "Coral RVV currently requires RV32 and one hart")
       // RVV and scalar LSU share early0; other lanes may execute scalar ALU ops.
@@ -1031,6 +1055,11 @@ class ParamSimple() {
       withMemory = withCoralRvvMemory, externalCoprocessor = withCoralRvvExternal,
       vramAt = coralRvvVramAt,
       vramBytes = coralRvvVramBytes)
+    if(withVicuna2) plugins += new execute.cvxif.Vicuna2Plugin(early0,
+      execute.cvxif.Vicuna2Parameter(vicuna2Vlen, vicuna2LaneWidth, vicuna2MemWidth))
+    else if(withCvXIf) plugins += new execute.cvxif.CvXIfPlugin(early0, Seq(
+      vexiiriscv.riscv.SingleDecoding(M"-------------------------1011011",
+        Seq(IntRegFile -> RS1, IntRegFile -> RS2, IntRegFile -> RD, riscv.PC_READ))))
     plugins += new BranchPlugin(layer=early0, aluAt=0, jumpAt=relaxedBranch.toInt, wbAt=0)
     if(withRvZknAes) plugins += new AesZknPlugin(layer = early0)
     if(withCfu) plugins += new CfuPlugin(

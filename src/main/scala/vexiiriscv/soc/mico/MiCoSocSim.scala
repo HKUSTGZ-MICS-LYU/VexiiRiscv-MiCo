@@ -46,6 +46,9 @@ object MiCoSocSim extends App{
     sim.addSimulatorFlag("-I" + vexiiriscv.execute.coral.CoralRvvCore.rtlIncludeDirectory())
     sim.addSimulatorFlag("-Wno-fatal")
   }
+  if (p.vexii.withVicuna2) {
+    vexiiriscv.execute.cvxif.Vicuna2Core.simulatorFlags().foreach(sim.addSimulatorFlag)
+  }
 
   class MiCoSocSim extends MiCoSoc(p){
     system.peripheral.uart.config.initConfig.baudrate = uartBaud

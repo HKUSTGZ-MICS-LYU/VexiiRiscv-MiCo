@@ -161,5 +161,14 @@ class MiCoSocParam {
       vexii.lsuMemDataWidthMin = vexii.lsuMemDataWidthMin max BitNetCfuBusWidth
     }
     CoralRvvMemoryConfig.validateSocMemory(vexii, withL2Cache)
+    if (vexii.withVicuna2) {
+      vexii.withCvXIf = true
+      require(!vexii.withCoralRvvExperimental, "Vicuna2 and Coral RVV are mutually exclusive")
+      require(!vexii.lsuL1Enable || withL2Cache || vexii.vicuna2FenceManaged,
+        "Vicuna2 cached vector memory requires an L2 coherent home or --vicuna2-fence-managed")
+      vexii.lsuMemDataWidthMin = vexii.lsuMemDataWidthMin max vexii.vicuna2MemWidth
+    }
+    require(!vexii.withCvXIf || vexii.withVicuna2,
+      "MiCoSoc requires --mico-vicuna2 for CV-X-IF; bare-core --with-cvx-if exposes external custom2")
   }
 }
