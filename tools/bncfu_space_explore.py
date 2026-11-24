@@ -37,6 +37,11 @@ class Config:
     q8_compare_pipe: bool = False
     quant_standard: bool = False
     rf_sync: bool = True
+    burst_load: bool = False
+    v2: bool = False
+    v2_dot_pipe_stages: int = 0
+    v2_quant_pipe_stages: int = 0
+    v2_load_buffer_depth: int = 0
     stress: bool = False
     extra_args: List[str] = field(default_factory=list)
 
@@ -46,7 +51,7 @@ class Config:
         if not self.enable_bncfu:
             return args
         args += [
-            "--mico-bitnet-cfu",
+            "--mico-bitnet-cfu-v2" if self.v2 else "--mico-bitnet-cfu",
             "--bitnet-cfu-qtype", self.qtype,
             "--bitnet-cfu-len", str(self.vlen),
             "--bitnet-cfu-width", str(self.width),
@@ -67,6 +72,14 @@ class Config:
         if self.quant_standard:
             args.append("--bitnet-cfu-quant-standard")
         args.append("--bitnet-cfu-rf-sync" if self.rf_sync else "--bitnet-cfu-rf-async")
+        if self.burst_load:
+            args.append("--bitnet-cfu-burst-load")
+        if self.v2:
+            args += [
+                "--bitnet-cfu-v2-dot-pipe-stages", str(self.v2_dot_pipe_stages),
+                "--bitnet-cfu-v2-quant-pipe-stages", str(self.v2_quant_pipe_stages),
+                "--bitnet-cfu-v2-load-buffer-depth", str(self.v2_load_buffer_depth),
+            ]
         if self.stress:
             args.append("--bitnet-cfu-stress")
         return args
@@ -127,6 +140,15 @@ def preset_configs(name: str) -> List[Config]:
             Config("q15_v256_w128_r5", vlen=256, width=128, reg_depth=5, bus_width=64),
             Config("q15_v512_w128_r5", vlen=512, width=128, reg_depth=5, bus_width=64),
             Config("q15_v512_w256_r5", vlen=512, width=256, reg_depth=5, bus_width=64),
+        ]
+    if name == "burst_load":
+        base = dict(qtype="1.5b", reg_depth=5, bus_width=64, pipe=True, with_q2t=True, with_q8=True)
+        return [
+            Config("base_soc", enable_bncfu=False),
+            Config("bncfu_v256_w128_qw64_multiget", **base, vlen=256, width=128, quant_width=64, burst_load=False),
+            Config("bncfu_v256_w128_qw64_burst", **base, vlen=256, width=128, quant_width=64, burst_load=True),
+            Config("bncfu_v512_w256_qw128_multiget", **base, vlen=512, width=256, quant_width=128, burst_load=False),
+            Config("bncfu_v512_w256_qw128_burst", **base, vlen=512, width=256, quant_width=128, burst_load=True),
         ]
     raise SystemExit(f"Unknown preset: {name}")
 
@@ -316,6 +338,11 @@ def collect(cfg: Config, rpt_dir: Path) -> Dict[str, object]:
         "q8_compare_pipe": cfg.q8_compare_pipe if cfg.enable_bncfu else "",
         "quant_standard": cfg.quant_standard if cfg.enable_bncfu else "",
         "rf_sync": cfg.rf_sync if cfg.enable_bncfu else "",
+        "burst_load": cfg.burst_load if cfg.enable_bncfu else "",
+        "v2": cfg.v2 if cfg.enable_bncfu else "",
+        "v2_dot_pipe_stages": cfg.v2_dot_pipe_stages if cfg.enable_bncfu else "",
+        "v2_quant_pipe_stages": cfg.v2_quant_pipe_stages if cfg.enable_bncfu else "",
+        "v2_load_buffer_depth": cfg.v2_load_buffer_depth if cfg.enable_bncfu else "",
     }
     row.update(parse_util(cfg_rpt / "util.rpt"))
     row.update(parse_power(cfg_rpt / "power.rpt"))
@@ -359,6 +386,7 @@ def write_markdown(rows: List[Dict[str, object]], path: Path) -> None:
         ("q8_compare_pipe", "Q8_CPIPE"),
         ("quant_standard", "Q_STD"),
         ("rf_sync", "RF_SYNC"),
+        ("burst_load", "BURST_LOAD"),
         ("lut", "LUT"),
         ("ff", "FF"),
         ("bram_tile", "BRAM tile"),
@@ -477,7 +505,7 @@ def summarize_deltas(rows: List[Dict[str, object]], path: Path) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Generate, synthesize, parse and plot BNCFU SoC design-space points.")
-    parser.add_argument("--preset", default="quick", choices=["existing", "quick", "qtype", "features", "width", "q8_q2t"])
+    parser.add_argument("--preset", default="quick", choices=["existing", "quick", "qtype", "features", "width", "q8_q2t", "burst_load"])
     parser.add_argument("--config-json", type=Path, help="JSON list of config objects. Overrides --preset.")
     parser.add_argument("--out-dir", type=Path, default=DEFAULT_OUT)
     parser.add_argument("--legacy-rpt-dir", type=Path, help="Parse an existing report tree, e.g. synth_runs/rpt.")

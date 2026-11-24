@@ -41,6 +41,11 @@ class HardwarePreset:
     q8_compare_pipe: bool = False
     quant_standard: bool = False
     rf_sync: bool = True
+    burst_load: bool = False
+    v2: bool = False
+    v2_dot_pipe_stages: int = 0
+    v2_quant_pipe_stages: int = 0
+    v2_load_buffer_depth: int = 0
     sparse_mem_lat: int = 4
     minimal_core: bool = False
     extra_sim_args: Tuple[str, ...] = ()
@@ -108,8 +113,9 @@ class HardwarePreset:
             if self.pipe:
                 args.append("--mico-vpu-pipe")
         if self.enable_bncfu:
+            variant_arg = "--mico-bitnet-cfu-v2" if self.v2 else "--mico-bitnet-cfu"
             args += [
-                "--mico-bitnet-cfu",
+                variant_arg,
                 "--bitnet-cfu-qtype", self.qtype,
                 "--bitnet-cfu-len", str(self.vlen),
                 "--bitnet-cfu-width", str(self.width),
@@ -117,7 +123,13 @@ class HardwarePreset:
                 "--bitnet-cfu-reg-depth", str(self.reg_depth),
                 "--bitnet-cfu-bus-width", str(self.bus_width),
             ]
-            if self.pipe:
+            if self.v2:
+                args += [
+                    "--bitnet-cfu-v2-dot-pipe-stages", str(self.v2_dot_pipe_stages),
+                    "--bitnet-cfu-v2-quant-pipe-stages", str(self.v2_quant_pipe_stages),
+                    "--bitnet-cfu-v2-load-buffer-depth", str(self.v2_load_buffer_depth),
+                ]
+            elif self.pipe:
                 args.append("--bitnet-cfu-pipe")
             if self.with_q2:
                 args.append("--bitnet-cfu-with-q2")
@@ -129,6 +141,8 @@ class HardwarePreset:
             if self.quant_standard:
                 args.append("--bitnet-cfu-quant-standard")
             args.append("--bitnet-cfu-rf-sync" if self.rf_sync else "--bitnet-cfu-rf-async")
+            if self.burst_load:
+                args.append("--bitnet-cfu-burst-load")
         args += list(self.extra_sim_args)
         return args
 
@@ -209,6 +223,28 @@ def hardware_presets(name: str) -> List[HardwarePreset]:
                 pipe=True,
             ),
         ]
+    if name == "v1_v2":
+        common = dict(
+            enable_bncfu=True,
+            vlen=256,
+            width=128,
+            reg_depth=5,
+            quant_width=128,
+            with_q2t=True,
+            with_q8=True,
+            pipe=True,
+            q8_compare_pipe=True,
+        )
+        return [
+            HardwarePreset("bncfu_v1_256", **common),
+            HardwarePreset(
+                "bncfu_v2_256",
+                **common,
+                v2=True,
+                v2_dot_pipe_stages=0,
+                v2_quant_pipe_stages=0,
+            ),
+        ]
     if name == "sync_rf":
         return [
             HardwarePreset(
@@ -232,6 +268,53 @@ def hardware_presets(name: str) -> List[HardwarePreset]:
                 with_q8=True,
                 pipe=True,
                 rf_sync=True,
+            ),
+        ]
+    if name == "burst_load":
+        return [
+            HardwarePreset(
+                "bncfu_256_multiget",
+                vlen=256,
+                width=128,
+                quant_width=64,
+                enable_bncfu=True,
+                with_q2t=True,
+                with_q8=True,
+                pipe=True,
+                burst_load=False,
+            ),
+            HardwarePreset(
+                "bncfu_256_burst",
+                vlen=256,
+                width=128,
+                quant_width=64,
+                enable_bncfu=True,
+                with_q2t=True,
+                with_q8=True,
+                pipe=True,
+                burst_load=True,
+            ),
+            HardwarePreset(
+                "bncfu_512_multiget",
+                vlen=512,
+                width=256,
+                quant_width=128,
+                enable_bncfu=True,
+                with_q2t=True,
+                with_q8=True,
+                pipe=True,
+                burst_load=False,
+            ),
+            HardwarePreset(
+                "bncfu_512_burst",
+                vlen=512,
+                width=256,
+                quant_width=128,
+                enable_bncfu=True,
+                with_q2t=True,
+                with_q8=True,
+                pipe=True,
+                burst_load=True,
             ),
         ]
     if name == "width":
@@ -739,6 +822,10 @@ def parse_log(hw: HardwarePreset, bench: BenchmarkCase, log_path: Path, rc: int)
         "q8_compare_pipe": hw.q8_compare_pipe,
         "quant_standard": hw.quant_standard,
         "rf_sync": hw.rf_sync if hw.enable_bncfu else "",
+        "burst_load": hw.burst_load if hw.enable_bncfu else "",
+        "v2_dot_pipe_stages": hw.v2_dot_pipe_stages if hw.v2 else "",
+        "v2_quant_pipe_stages": hw.v2_quant_pipe_stages if hw.v2 else "",
+        "variant": "v2" if hw.v2 else ("v1" if hw.enable_bncfu else hw.backend),
         "march": hw.march,
         "sim_rc": rc,
         "log": log_name,
@@ -958,7 +1045,7 @@ def main() -> None:
     parser.add_argument(
         "--hardware-preset",
         default="standard",
-        choices=["smoke", "standard", "sync_rf", "width", "ablation_large", "ablation_small"],
+        choices=["smoke", "standard", "v1_v2", "sync_rf", "burst_load", "width", "ablation_large", "ablation_small"],
     )
     parser.add_argument("--bench-suite", default="standard", choices=["smoke", "standard", "full"])
     parser.add_argument("--out-dir", type=Path, help="Output directory. Defaults to benchmark_results/bncfu_perf_<timestamp>.")
