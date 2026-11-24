@@ -2,6 +2,7 @@
 import argparse
 import copy
 import csv
+import hashlib
 import json
 import re
 import shutil
@@ -126,6 +127,9 @@ def split_csv(text: str) -> List[str]:
 def normalize_sim_text(text: str) -> str:
     """Drop simulator ANSI control codes and sbt log prefixes before parsing."""
     text = ANSI_RE.sub("", text)
+    # Speed reports may interrupt a UART field or number; remove their newline
+    # before splitting so both halves of the original token are rejoined.
+    text = re.sub(r"\[Info\]\s*Simulation speed\s*:[^\r\n]*(?:\r?\n)?", "", text)
     lines = []
     for line in text.splitlines():
         line = SBT_PREFIX_RE.sub("", line).strip()
@@ -263,13 +267,289 @@ def case_id(case_name: str) -> int:
     return {"legacy": 0, "best": 1, "mid": 2, "worst": 3}[case_name]
 
 
+def verify_q8_fixtures(args: argparse.Namespace) -> bool:
+    return bool(getattr(args, "bncfu_int8_matmul", 0) or getattr(args, "verify_q8_fixtures", False))
+
+
+def ensure_int8_matmul_supported(args: argparse.Namespace) -> None:
+    if not getattr(args, "bncfu_int8_matmul", 0):
+        return
+    vlen = getattr(args, "bncfu_packed_vlen", None)
+    qtype = getattr(args, "bncfu_packed_qtype", None)
+    if type(vlen) is not int or not 32 <= vlen <= 512 or vlen & (vlen - 1) or qtype not in ("1.5b", "2b"):
+        raise SystemExit("Packed estimator fixtures require validated VLEN/qtype; call configure_int8_matmul first")
+    if getattr(args, "no_quantized_weights", False):
+        raise SystemExit("Packed estimator fixtures require quantized model metadata")
+    protected = r"\b(?:USE_ALT_LAYOUT|VLEN|MICO_ALIGN|QUANTIZED|BNCFU_INT8_MATMUL|BNCFU_WITH_Q2|MICO_BNCFU_Q8_OVERRIDE|LLAMA_BNCFU_PACKED_FIXTURES|LLAMA_Q8_FIXTURE_VERIFY)\b"
+    if any(re.search(protected, flag.replace("-D", " ").replace("-U", " "))
+           for flag in (getattr(args, "extra_cflag", None) or ())):
+        raise SystemExit("Packed estimator fixtures reject conflicting layout/contract extra flags")
+
+
+def configure_int8_matmul(args: argparse.Namespace, hws: Sequence[HardwarePreset],
+                          variants: Sequence[SoftwareVariant]) -> None:
+    if not getattr(args, "bncfu_int8_matmul", 0):
+        if verify_q8_fixtures(args) and getattr(args, "no_quantized_weights", False):
+            raise SystemExit("Q8 fixture verification requires quantized model metadata")
+        return
+    configurations = set()
+    for hw in hws:
+        for variant in variants:
+            if not should_run_variant_on_hw(hw, variant, args.compare_mode):
+                continue
+            if not hw.enable_bncfu or "bncfu" not in opt_for_hw_variant(hw, variant, args).split():
+                raise SystemExit("Packed estimator fixtures require BNCFU hardware and OPT=bncfu for every selected run")
+            configurations.add((hw.vlen, "2b" if hw.with_q2 else "1.5b"))
+    if len(configurations) != 1:
+        raise SystemExit("Packed estimator fixtures require one common VLEN/qtype and at least one selected BNCFU run")
+    args.bncfu_packed_vlen, args.bncfu_packed_qtype = configurations.pop()
+    args.verify_q8_fixtures = True
+    ensure_int8_matmul_supported(args)
+
+
+def q8_weight_format(args: argparse.Namespace) -> str:
+    if not getattr(args, "bncfu_int8_matmul", 0):
+        return "raw-int8"
+    ensure_int8_matmul_supported(args)
+    return "bncfu-ternary3-v1" if args.bncfu_packed_qtype == "1.5b" else "bncfu-radix4-v1"
+
+
 def artifact_variant_name(variant: SoftwareVariant, args: argparse.Namespace) -> str:
     corner_name = getattr(args, "corner_name", "")
+    name = variant.name
     if corner_name:
-        return f"{variant.name}_{corner_name}"
-    if args.case == "legacy":
-        return variant.name
-    return f"{variant.name}_{args.case}"
+        name = f"{name}_{corner_name}"
+    elif args.case != "legacy":
+        name = f"{name}_{args.case}"
+    name = f"{name}_int8mm{getattr(args, 'bncfu_int8_matmul', 0)}"
+    if getattr(args, "bncfu_int8_matmul", 0):
+        ensure_int8_matmul_supported(args)
+        name += f"_v{args.bncfu_packed_vlen}_{'ternary3' if args.bncfu_packed_qtype == '1.5b' else 'radix4'}"
+    if verify_q8_fixtures(args):
+        name += "_q8verify1"
+    return name
+
+
+def sha256_file(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def read_json_or_none(path: Path):
+    try:
+        return json.loads(path.read_text())
+    except (OSError, ValueError):
+        return None
+
+
+def write_json(path: Path, value: object) -> None:
+    path.write_text(json.dumps(value, indent=2, default=str) + "\n")
+
+
+def fixture_paths(case: LlamaCase, out_dir: Path, args: argparse.Namespace):
+    ensure_int8_matmul_supported(args)
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+", case.name):
+        raise SystemExit("Unsafe model artifact name")
+    tag = f"int8mm1_v{args.bncfu_packed_vlen}_{'ternary3' if args.bncfu_packed_qtype == '1.5b' else 'radix4'}"
+    directory = out_dir.resolve() / "fixtures" / case.name / tag
+    return (directory / "llama_q8_fixtures.h", directory / "llama_q8_fixtures.bin",
+            directory / "llama_q8_fixtures.json", directory / "request.json")
+
+
+def fixture_request(case: LlamaCase, out_dir: Path, args: argparse.Namespace) -> Dict[str, object]:
+    _, binary, _, _ = fixture_paths(case, out_dir, args)
+    producers = (Path(__file__).resolve(), Path(__file__).with_name("bncfu_llama_fixtures.py"),
+                 SW / "MiCo-Lib/targets/vexii_soc/bncfu/weight_recode.py")
+    return {"version": 1, "benchmark_scope": "estimator-only", "model_file_format": "raw-metadata",
+            "model": str(case.bin_path.resolve()), "model_sha256": sha256_file(case.bin_path),
+            "quantized_weights": case.quantized_weights, "binary_path": str(binary),
+            "vlen": args.bncfu_packed_vlen, "qtype": args.bncfu_packed_qtype,
+            "producer_sha256": {str(path.resolve()): sha256_file(path) for path in producers}}
+
+
+def fixture_export_valid(case: LlamaCase, out_dir: Path, args: argparse.Namespace) -> bool:
+    header, binary, metadata, marker = fixture_paths(case, out_dir, args)
+    info, packing = read_json_or_none(marker), read_json_or_none(metadata)
+    if not isinstance(info, dict) or not isinstance(packing, dict):
+        return False
+    try:
+        from bncfu_llama_fixtures import fixture_keys, parse_model_metadata
+        model = parse_model_metadata(case.bin_path.read_bytes())
+        if not (info.get("request") == fixture_request(case, out_dir, args)
+                and info.get("header_sha256") == sha256_file(header) == packing.get("header_sha256")
+                and info.get("blob_sha256") == sha256_file(binary) == packing.get("blob_sha256")
+                and info.get("metadata_sha256") == sha256_file(metadata)
+                and packing.get("format") == q8_weight_format(args)
+                and packing.get("vlen") == args.bncfu_packed_vlen
+                and packing.get("qtype") == args.bncfu_packed_qtype
+                and packing.get("model_sha256") == model["model_sha256"]
+                and packing.get("qscheme_sha256") == model["qscheme_sha256"]
+                and packing.get("model_config") == model["config"]
+                and packing.get("generator_sha256") == sha256_file(Path(__file__).with_name("bncfu_llama_fixtures.py"))
+                and packing.get("recoder_sha256") == sha256_file(SW / "MiCo-Lib/targets/vexii_soc/bncfu/weight_recode.py")):
+            return False
+        expected = fixture_keys(model)
+        entries = packing.get("fixtures", [])
+        if [(f["n"], f["d"], f["wq"], f["aq"]) for f in entries] != expected:
+            return False
+        blob = binary.read_bytes()
+        cursor, alignment = 0, args.bncfu_packed_vlen // 8
+        for f in entries:
+            n, d, offset, size = f["n"], f["d"], f["offset"], f["packed_bytes"]
+            row_bytes = (((((n + alignment - 1) // alignment) * 6 + 3) // 4) * alignment
+                         if args.bncfu_packed_qtype == "1.5b" else ((n + alignment - 1) // alignment) * alignment)
+            if (offset != cursor or offset % alignment or f["shape"] != [d, n]
+                    or f["raw_bytes"] != n * d or size != d * row_bytes
+                    or offset + size > len(blob) or not f["roundtrip_exact"]
+                    or hashlib.sha256(blob[offset:offset + size]).hexdigest() != f["packed_sha256"]):
+                return False
+            cursor = offset + size
+        return cursor == len(blob) == packing.get("blob_bytes")
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
+def generate_case_fixtures(case: LlamaCase, out_dir: Path, args: argparse.Namespace) -> None:
+    if not getattr(args, "bncfu_int8_matmul", 0):
+        return
+    ensure_int8_matmul_supported(args)
+    if not case.quantized_weights:
+        raise SystemExit("Packed estimator fixtures require quantized model metadata")
+    header, binary, metadata, marker = fixture_paths(case, out_dir, args)
+    if args.dry_run:
+        print(f"[fixture preview] {case.name}: synthetic {q8_weight_format(args)} VLEN={args.bncfu_packed_vlen}; raw model metadata={case.bin_path}; output={header.parent}")
+        return
+    if fixture_export_valid(case, out_dir, args):
+        print(f"[skip] verified estimator fixtures {case.name}: {header}")
+        return
+    from bncfu_llama_fixtures import generate_fixtures
+    request = fixture_request(case, out_dir, args)
+    text, blob, packing = generate_fixtures(case.bin_path.read_bytes(),
+        vlen=args.bncfu_packed_vlen, qtype=args.bncfu_packed_qtype, binary_path=str(binary))
+    header.parent.mkdir(parents=True, exist_ok=True)
+    header.write_text(text, encoding="utf-8")
+    binary.write_bytes(blob)
+    write_json(metadata, packing)
+    write_json(marker, {"request": request, "header_sha256": sha256_file(header),
+                        "blob_sha256": sha256_file(binary), "metadata_sha256": sha256_file(metadata)})
+    if not fixture_export_valid(case, out_dir, args):
+        raise RuntimeError(f"Estimator fixture integrity check failed: {header}")
+    print(f"[fixtures] {case.name}: {q8_weight_format(args)}, {len(packing['fixtures'])} W8A8 shapes, {len(blob)} bytes")
+
+
+def require_packed_build_inputs(case: LlamaCase, hw: HardwarePreset, variant: SoftwareVariant,
+                                out_dir: Path, args: argparse.Namespace) -> None:
+    if not getattr(args, "bncfu_int8_matmul", 0):
+        return
+    ensure_int8_matmul_supported(args)
+    if (not case.quantized_weights or not hw.enable_bncfu
+            or "bncfu" not in opt_for_hw_variant(hw, variant, args).split()
+            or hw.vlen != args.bncfu_packed_vlen
+            or ("2b" if hw.with_q2 else "1.5b") != args.bncfu_packed_qtype):
+        raise SystemExit("Packed estimator fixtures require matching BNCFU hardware/OPT/VLEN/qtype and quantized metadata")
+    if not args.dry_run and not fixture_export_valid(case, out_dir, args):
+        raise SystemExit("Packed estimator build requires verified fixtures; generate them before building")
+
+
+def source_fingerprints(kind: str) -> Dict[str, Optional[str]]:
+    paths = {Path(__file__).resolve(), Path(__file__).with_name("bncfu_perf_explore.py"),
+             Path(__file__).with_name("bncfu_llama_fixtures.py")}
+    if kind == "build":
+        paths.update(SW / name for name in ("Makefile", "llama2_perf_est.c", "llama2_config.h", "llama2_q8_fixture_verify.h"))
+        library = SW / "MiCo-Lib"
+        paths.update(path for path in library.rglob("*") if path.is_file()
+                     and path.suffix in (".c", ".h", ".S", ".s", ".mk", ".ld"))
+    elif kind == "sim":
+        paths.update((VEXII_ROOT / "src").rglob("*.scala"))
+        paths.update((VEXII_ROOT / "ext").rglob("*.scala"))
+        paths.update((VEXII_ROOT / "ext").rglob("*.sbt"))
+        paths.update(VEXII_ROOT.glob("*.sh"))
+        paths.update(VEXII_ROOT.glob("*.sbt"))
+        paths.update((VEXII_ROOT / "project").glob("*.sbt"))
+        paths.update((VEXII_ROOT / "project").glob("*.scala"))
+        paths.add(VEXII_ROOT / "project/build.properties")
+    else:
+        raise ValueError("Unknown source fingerprint kind")
+    return {str(path.resolve()): sha256_file(path) if path.is_file() else None for path in sorted(paths)}
+
+
+def compiler_identity(hw: HardwarePreset) -> Dict[str, Optional[str]]:
+    # Identify an available toolchain without invoking the compiler during
+    # fixture generation or dry-run; source selection uses this fixed prefix.
+    command = "riscv64-unknown-elf-gcc"
+    executable = shutil.which(command)
+    resolved = Path(executable).resolve() if executable else None
+    return {"command": command, "path": str(resolved) if resolved else None,
+            "sha256": sha256_file(resolved) if resolved else None}
+
+
+def execution_make_vars(case: LlamaCase, hw: HardwarePreset, variant: SoftwareVariant,
+                        out_dir: Path, args: argparse.Namespace) -> Dict[str, str]:
+    values = make_vars(case, hw, variant, args)
+    if not verify_q8_fixtures(args):
+        return values
+    for component in (case.name, hw.name, artifact_variant_name(variant, args)):
+        if not re.fullmatch(r"[A-Za-z0-9_.-]+", component):
+            raise SystemExit("Unsafe isolated workspace artifact name")
+    workspace = out_dir.resolve() / "workspaces" / f"{case.name}__{hw.name}__{artifact_variant_name(variant, args)}"
+    values["MAIN"] = str(workspace / "llama2_perf_est")
+    values["BUILD"] = str(workspace / "objects")
+    values["LLAMA2_BIN"] = str(case.bin_path.resolve())
+    includes = [str(SW.resolve())]
+    if getattr(args, "bncfu_int8_matmul", 0):
+        includes.append(str(fixture_paths(case, out_dir, args)[0].parent))
+    values["EXTRA_INCLUDES"] = " ".join(includes)
+    return values
+
+
+def build_signature(case: LlamaCase, hw: HardwarePreset, variant: SoftwareVariant,
+                    out_dir: Path, args: argparse.Namespace) -> Dict[str, object]:
+    signature = {"make_vars": execution_make_vars(case, hw, variant, out_dir, args),
+                 "model_sha256": sha256_file(case.bin_path),
+                 "source_sha256": source_fingerprints("build"), "compiler": compiler_identity(hw)}
+    if getattr(args, "bncfu_int8_matmul", 0):
+        signature["fixture_sha256"] = {path.name: sha256_file(path) for path in fixture_paths(case, out_dir, args)}
+    return signature
+
+
+def verified_elf(case: LlamaCase, hw: HardwarePreset, variant: SoftwareVariant, elf: Path,
+                 out_dir: Path, args: argparse.Namespace) -> bool:
+    info = read_json_or_none(elf.with_suffix(".elf.fixture.json"))
+    try:
+        return (isinstance(info, dict) and info.get("signature") == build_signature(case, hw, variant, out_dir, args)
+                and info.get("elf_sha256") == sha256_file(elf))
+    except OSError:
+        return False
+
+
+def fixture_verification(text: str, case: LlamaCase, args: argparse.Namespace) -> Dict[str, object]:
+    markers = re.findall(r"\bLLAMA_Q8_FIXTURE_VERIFY n=(\d+) d=(\d+) elements=(\d+) status=(\w+) format=([\w.-]+)", text)
+    result = {"required": verify_q8_fixtures(args), "passed": None, "samples": len(markers),
+              "elements": sum(int(marker[2]) for marker in markers)}
+    if not result["required"]:
+        return result
+    try:
+        from bncfu_llama_fixtures import fixture_keys, parse_model_metadata
+        expected = {(n, d) for n, d, _, _ in fixture_keys(parse_model_metadata(case.bin_path.read_bytes()))}
+        actual = [(int(n), int(d)) for n, d, _, _, _ in markers]
+        first_sample = re.search(r"\b(?:MATMUL_SAMPLE|PREFILL_PROFILE|PREFILL_PER_TOKEN_PROFILE|DECODE_PROFILE|DECODE_PER_TOKEN_PROFILE|TOTAL_ESTIMATE)\b", text)
+        last_verify = text.rfind("LLAMA_Q8_FIXTURE_VERIFY")
+        result["passed"] = (set(actual) == expected and len(actual) == len(expected)
+            and all(int(elements) == int(d) and status == "PASS" and fmt == q8_weight_format(args)
+                    for n, d, elements, status, fmt in markers)
+            and (first_sample is None or last_verify < first_sample.start())
+            and not re.search(r"MISMATCH|assert|status=FAIL|\[error\]", text, re.IGNORECASE))
+    except (OSError, ValueError):
+        result["passed"] = False
+    return result
+
+
+def completed_verified_log(text: str, case: LlamaCase, args: argparse.Namespace) -> bool:
+    ansi_stripped = ANSI_RE.sub("", text)
+    normalized = normalize_sim_text(ansi_stripped)
+    return ("[Done] Simulation done" in ansi_stripped and "[success]" in ansi_stripped
+            and not re.search(r"\[error\]|\bFAILURE\b", ansi_stripped, re.IGNORECASE)
+            and "TOTAL_ESTIMATE" in parse_profiles(normalized)
+            and fixture_verification(normalized, case, args)["passed"] is True)
 
 
 def should_run_variant_on_hw(hw: HardwarePreset, variant: SoftwareVariant, compare_mode: str) -> bool:
@@ -352,6 +632,10 @@ def make_vars(case: LlamaCase, hw: HardwarePreset, variant: SoftwareVariant, arg
     cflags.extend(args.extra_cflag or ())
 
     opt = opt_for_hw_variant(hw, variant, args)
+    if "bncfu" in opt.split() and getattr(args, "bncfu_int8_matmul", 0):
+        cflags.extend(("-DLLAMA_BNCFU_PACKED_FIXTURES=1", "-DLLAMA_Q8_FIXTURE_VERIFY=1"))
+    elif getattr(args, "verify_q8_fixtures", False):
+        cflags.append("-DLLAMA_Q8_FIXTURE_VERIFY=1")
 
     vars: Dict[str, str] = {
         "MAIN": "llama2_perf_est",
@@ -360,6 +644,7 @@ def make_vars(case: LlamaCase, hw: HardwarePreset, variant: SoftwareVariant, arg
         "MARCH": hw.march,
         "SPRAM": "1",
         "TEST_NUM": "1",
+        "BNCFU_INT8_MATMUL": str(getattr(args, "bncfu_int8_matmul", 0)),
         "VLEN": str(hw.vlen),
         "BITNET_QUANT": str(hw.bitnet_quant),
         "USE_SIMD": str(hw.use_simd),
@@ -371,6 +656,7 @@ def make_vars(case: LlamaCase, hw: HardwarePreset, variant: SoftwareVariant, arg
     if opt and "bncfu" in opt.split():
         vars.update({
             "BNCFU_REG_DEPTH": str(hw.reg_depth),
+            "BNCFU_WITH_Q2": "1" if hw.with_q2 else "0",
             "BNCFU_Q2T": "1" if hw.with_q2t else "0",
             "BNCFU_Q8": "1" if hw.with_q8 else "0",
             "BNCFU_QUANT_WIDTH": str(hw.quant_width),
@@ -385,28 +671,36 @@ def build_elf(
     out_dir: Path,
     args: argparse.Namespace,
 ) -> Tuple[Path, int]:
+    require_packed_build_inputs(case, hw, variant, out_dir, args)
+    guarded = verify_q8_fixtures(args)
+    if guarded and not case.quantized_weights:
+        raise SystemExit("Q8 fixture verification requires quantized model metadata")
     artifact_variant = artifact_variant_name(variant, args)
     elf_path = out_dir / "elfs" / f"{case.name}__{hw.name}__{artifact_variant}.elf"
-    if elf_path.exists() and not args.force_build:
+    cache_valid = not guarded or (not args.dry_run and verified_elf(case, hw, variant, elf_path, out_dir, args))
+    if elf_path.exists() and not args.force_build and cache_valid:
         print(f"[skip] build {case.name}/{hw.name}/{variant.name}: {elf_path}")
         return elf_path, 0
 
-    vars = make_vars(case, hw, variant, args)
+    values = execution_make_vars(case, hw, variant, out_dir, args)
+    signature = build_signature(case, hw, variant, out_dir, args) if guarded and not args.dry_run else None
+    if guarded and not args.dry_run:
+        main_source = Path(values["MAIN"] + ".c")
+        main_source.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(SW / "llama2_perf_est.c", main_source)
     log_path = out_dir / "logs" / case.name / hw.name / artifact_variant / "build.log"
-    clean_cmd = ["make", "-C", str(SW), "-f", "Makefile", "clean"]
-    clean_cmd += [f"{key}={value}" for key, value in vars.items()]
-    rc = run_command(clean_cmd, log_path.with_name("clean.log"), REPO_ROOT, None, args.dry_run)
-    if rc != 0:
-        return elf_path, rc
-    cmd = ["make", "-C", str(SW), "-f", "Makefile", "compile"]
-    cmd += [f"{key}={value}" for key, value in vars.items()]
+    cmd = ["make", "-C", str(SW), "-f", "Makefile", "-B", "compile"]
+    cmd += [f"{key}={value}" for key, value in values.items()]
     rc = run_command(cmd, log_path, REPO_ROOT, None, args.dry_run)
     if rc == 0 and not args.dry_run:
-        built = SW / "llama2_perf_est.elf"
+        built = Path(values["MAIN"] + ".elf") if guarded else SW / "llama2_perf_est.elf"
         if not built.exists():
             raise FileNotFoundError(f"Build succeeded but ELF is missing: {built}")
         elf_path.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(built, elf_path)
+        if guarded:
+            write_json(elf_path.with_suffix(".elf.fixture.json"),
+                       {"signature": signature, "elf_sha256": sha256_file(elf_path)})
     return elf_path, rc
 
 
@@ -418,13 +712,38 @@ def simulate(
     out_dir: Path,
     args: argparse.Namespace,
 ) -> Tuple[Path, int]:
+    require_packed_build_inputs(case, hw, variant, out_dir, args)
+    guarded = verify_q8_fixtures(args)
     log_path = out_dir / "logs" / case.name / hw.name / artifact_variant_name(variant, args) / "sim.log"
+    command = sim_command(hw, elf)
+    signature = None
+    if guarded and not args.dry_run:
+        if not verified_elf(case, hw, variant, elf, out_dir, args):
+            raise SystemExit("Verified estimator simulation requires a matching provenance-bound ELF; rebuild first")
+        signature = {"elf_sha256": sha256_file(elf), "command": command,
+                     "source_sha256": source_fingerprints("sim")}
+    marker = log_path.with_suffix(".log.fixture.json")
     if log_path.exists() and not args.force_sim:
         text = log_path.read_text(errors="ignore")
-        if "[success]" in text or "[Done] Simulation done" in text:
+        if guarded:
+            info = read_json_or_none(marker)
+            cache_valid = (signature is not None and isinstance(info, dict)
+                           and info.get("signature") == signature
+                           and info.get("log_sha256") == sha256_file(log_path)
+                           and completed_verified_log(text, case, args))
+        else:
+            cache_valid = "[success]" in text or "[Done] Simulation done" in text
+        if cache_valid:
             print(f"[skip] sim {case.name}/{hw.name}/{variant.name}: {log_path}")
             return log_path, 0
-    return log_path, run_command(sim_command(hw, elf), log_path, VEXII_ROOT, None, args.dry_run)
+    rc = run_command(command, log_path, VEXII_ROOT, None, args.dry_run)
+    if guarded and not args.dry_run and rc == 0:
+        text = log_path.read_text(errors="ignore") if log_path.exists() else ""
+        if not completed_verified_log(text, case, args):
+            print(f"[failed] missing/incomplete Q8 fixture verification or simulator completion: {log_path}")
+            return log_path, 1
+        write_json(marker, {"signature": signature, "log_sha256": sha256_file(log_path)})
+    return log_path, rc
 
 
 def parse_profiles(text: str) -> Dict[str, Dict[str, int]]:
@@ -535,11 +854,29 @@ def parse_log(
     prefill_attention_pos = parse_raw_field("PREFILL", "attention_pos", text)
     decode_attention_pos = parse_raw_field("DECODE", "attention_pos", text)
 
+    verification = fixture_verification(text, case, run_args)
+    packing = None
+    run_root = next((ancestor.parent for ancestor in log_path.parents if ancestor.name == "logs"), None)
+    if getattr(run_args, "bncfu_int8_matmul", 0) and run_root is not None:
+        packing = read_json_or_none(fixture_paths(case, run_root, run_args)[2])
     row: Dict[str, object] = {
+        "benchmark_scope": "estimator-only",
+        "model_file_format": "raw-metadata",
+        "dry_run": bool(run_args.dry_run),
+        "verify_q8_fixtures": verification["required"],
+        "q8_fixture_verified": verification["passed"],
+        "q8_fixture_verify_samples": verification["samples"],
+        "q8_fixture_verify_elements": verification["elements"],
+        "fixture_blob_sha256": packing.get("blob_sha256") if isinstance(packing, dict) else None,
+        "fixture_header_sha256": packing.get("header_sha256") if isinstance(packing, dict) else None,
+        "model_sha256": (packing.get("model_sha256") if isinstance(packing, dict)
+                         else sha256_file(case.bin_path) if verify_q8_fixtures(run_args) and case.bin_path.is_file() else None),
         "model": case.name,
         "llama_bin": str(case.bin_path),
         "software_corner": getattr(run_args, "corner_name", ""),
         "variant": variant.name,
+        "bncfu_int8_matmul": getattr(run_args, "bncfu_int8_matmul", 0),
+        "q8_weight_format": q8_weight_format(run_args),
         "ablation_path": ablation_path_name(hw, variant) if run_args.compare_mode == "ablation" else "",
         "accel_path": accel_path_name(hw, variant) if run_args.compare_mode == "cross_hw_accel" else "",
         "hardware": hw.name,
@@ -689,7 +1026,9 @@ def fmt_pct(value: object, digits: int = 1) -> str:
 
 def write_summary(rows: List[Dict[str, object]], path: Path) -> None:
     lines = [
-        "# BNCFU E2E LLaMa Benchmark Summary",
+        "# BNCFU LLaMa Performance Estimate",
+        "",
+        "Estimator-only: operator-scaled synthetic fixtures; the model file remains raw metadata. Full-model packed inference is unsupported.",
         "",
         "| model | corner | hardware | variant | path | cycles | prefill/token | decode/token | ablation speedup | total bitops% | total attn% | prefill attn% | decode attn% | mismatch | rc |",
         "| --- | --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- | ---: |",
@@ -746,6 +1085,11 @@ def write_manifest(
         "variants": [variant.__dict__ for variant in variants],
         "software_corners": [corner.__dict__ for corner in corners],
         "args": vars(args),
+        "q8_weight_format": q8_weight_format(args),
+        "benchmark_scope": "estimator-only",
+        "model_file_format": "raw-metadata",
+        "fixture_exports": ([{"model": case.name, "paths": [str(path) for path in fixture_paths(case, out_dir, args)]}
+                             for case in cases] if getattr(args, "bncfu_int8_matmul", 0) else []),
         "commands": {
             "script": str(Path(__file__).resolve()),
             "cwd": str(REPO_ROOT),
@@ -826,6 +1170,12 @@ def main() -> None:
     )
     parser.add_argument("--out-dir", type=Path)
     parser.add_argument("--extra-cflag", action="append")
+    parser.add_argument(
+        "--bncfu-int8-matmul", type=int, choices=(0, 1), default=0,
+        help="Independent Q8 matmul switch (default: 0 = raw scalar Q8). 1 Python-prepacks verified synthetic estimator fixtures; full-model packed inference remains unsupported.",
+    )
+    parser.add_argument("--verify-q8-fixtures", action="store_true",
+                        help="Verify every synthetic W8A8 shape against an independent raw reference before timing (forced by --bncfu-int8-matmul=1).")
     parser.add_argument("--force-build", action="store_true")
     parser.add_argument("--force-sim", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
@@ -858,15 +1208,18 @@ def main() -> None:
 
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     out_dir = (args.out_dir or (DEFAULT_OUT_ROOT / f"e2e_llama_{stamp}")).resolve()
-    out_dir.mkdir(parents=True, exist_ok=True)
 
     cases = make_cases(args)
     hws = select_hardware(args)
     if args.variants is None:
         args.variants = "fp32_kv,kivi_bncfu" if args.compare_mode in ("ablation", "cross_hw_accel") else "kivi_generic,kivi_bncfu"
     variants = select_variants(args.variants)
+    configure_int8_matmul(args, hws, variants)
     corners = benchmark_corners(args)
     ensure_preflight(cases, args.dry_run)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    for case in cases:
+        generate_case_fixtures(case, out_dir, args)
     write_manifest(out_dir, cases, hws, variants, args, corners)
     print_selection(cases, hws, variants, args)
 
@@ -894,6 +1247,11 @@ def main() -> None:
                             "model": case.name,
                             "software_corner": corner.name,
                             "variant": variant.name,
+                            "bncfu_int8_matmul": run_args.bncfu_int8_matmul,
+                            "q8_weight_format": q8_weight_format(run_args),
+                            "benchmark_scope": "estimator-only",
+                            "model_file_format": "raw-metadata",
+                            "verify_q8_fixtures": verify_q8_fixtures(run_args),
                             "hardware": hw.name,
                             "build_rc": build_rc,
                             "sim_rc": None,

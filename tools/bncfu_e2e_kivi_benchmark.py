@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import argparse
 import csv
+import hashlib
 import json
 import re
 import shutil
@@ -170,14 +171,217 @@ def ensure_preflight(models: Sequence[ModelCase], dry_run: bool, skip_ckpt: bool
         raise FileNotFoundError(f"Missing required files:\n  {joined}")
 
 
+def effective_opt(hw: HardwarePreset, variant: SoftwareVariant, args: argparse.Namespace) -> str:
+    if args.compare_mode == "ablation" and hw.enable_bncfu and variant.name == "fp32_attn":
+        return "bncfu"
+    return variant.opt
+
+
+def configure_int8_matmul(args: argparse.Namespace, hws: Sequence[HardwarePreset],
+                          variants: Sequence[SoftwareVariant]) -> None:
+    """One exported model may only target one packed format/vector length."""
+    if not getattr(args, "bncfu_int8_matmul", 0):
+        if getattr(args, "reuse_raw_models", None):
+            raise SystemExit("--reuse-raw-models requires --bncfu-int8-matmul=1")
+        return
+    configurations = set()
+    for hw in hws:
+        for variant in variants:
+            if not should_run_variant_on_hw(hw, variant, args.compare_mode):
+                continue
+            if not hw.enable_bncfu or "bncfu" not in effective_opt(hw, variant, args).split():
+                raise SystemExit("Packed Q8 export requires BNCFU hardware and OPT=bncfu for every selected run")
+            configurations.add((hw.vlen, "2b" if hw.with_q2 else "1.5b"))
+    if len(configurations) != 1:
+        raise SystemExit("Packed Q8 export requires one common VLEN/qtype and at least one selected BNCFU run")
+    args.bncfu_packed_vlen, args.bncfu_packed_qtype = configurations.pop()
+    ensure_int8_matmul_supported(args)
+
+
+def ensure_int8_matmul_supported(args: argparse.Namespace) -> None:
+    if not getattr(args, "bncfu_int8_matmul", 0):
+        return
+    vlen = getattr(args, "bncfu_packed_vlen", None)
+    qtype = getattr(args, "bncfu_packed_qtype", None)
+    if type(vlen) is not int or not 32 <= vlen <= 512 or vlen & (vlen - 1) or qtype not in ("1.5b", "2b"):
+        raise SystemExit("Packed Q8 requires validated VLEN/qtype; call configure_int8_matmul before codegen/build")
+    if any("USE_ALT_LAYOUT" in flag for flag in (args.extra_cflag or ())):
+        raise SystemExit("Packed Q8 export does not support USE_ALT_LAYOUT")
+
+
+def q8_weight_format(args: Optional[argparse.Namespace]) -> str:
+    if not getattr(args, "bncfu_int8_matmul", 0):
+        return "raw-int8"
+    ensure_int8_matmul_supported(args)
+    return "bncfu-ternary3-v1" if args.bncfu_packed_qtype == "1.5b" else "bncfu-radix4-v1"
+
+
+def artifact_variant_name(variant: SoftwareVariant, args: argparse.Namespace) -> str:
+    # Include the layout contract, not just the switch, in packed caches.
+    name = f"{variant.name}_int8mm{getattr(args, 'bncfu_int8_matmul', 0)}"
+    if getattr(args, "bncfu_int8_matmul", 0):
+        ensure_int8_matmul_supported(args)
+        name += f"_v{args.bncfu_packed_vlen}_{'ternary3' if args.bncfu_packed_qtype == '1.5b' else 'radix4'}"
+    return name
+
+
+def sha256_file(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def read_json_or_none(path: Path):
+    try:
+        return json.loads(path.read_text())
+    except (OSError, ValueError):
+        return None
+
+
+def write_json(path: Path, value: object) -> None:
+    path.write_text(json.dumps(value, indent=2, default=str) + "\n")
+
+
+def packed_paths(model: ModelCase, out_dir: Path, args: argparse.Namespace):
+    tag = artifact_variant_name(VARIANTS["kivi_bncfu"], args).split("_int8mm", 1)[1]
+    directory = out_dir / "generated_models" / f"int8mm{tag}"
+    return (directory / f"{model.zoo_name}.h", directory / f"{model.zoo_name}.bin",
+            directory / f"{model.zoo_name}.pack.json", directory / f"{model.zoo_name}.model.generated")
+
+
+def packed_request(model: ModelCase, args: argparse.Namespace) -> Dict[str, object]:
+    request = {
+        "version": 1, "model": model.zoo_name, "weight_q": model.weight_q,
+        "act_q": model.act_q, "keep_last": model.keep_last,
+        "benchmark_mode": args.benchmark_mode, "vlen": args.bncfu_packed_vlen,
+        "qtype": args.bncfu_packed_qtype,
+        "checkpoint": str(model.ckpt.resolve()) if model.ckpt else None,
+        "checkpoint_sha256": sha256_file(model.ckpt) if model.ckpt else None,
+        "producer_sha256": {
+            str(path.relative_to(REPO_ROOT)): sha256_file(path) for path in (
+                Path(__file__).resolve(), Path(__file__).resolve().with_name("bncfu_pack_model.py"),
+                VEXII_ROOT / "sw/MiCo-Lib/targets/vexii_soc/bncfu/weight_recode.py",
+                REPO_ROOT / "examples/mpq_gen.py", REPO_ROOT / "MiCoCodeGen.py",
+                REPO_ROOT / "MiCoRegistry.py", REPO_ROOT / "MiCoQLayers.py", REPO_ROOT / "MiCoUtils.py",
+                REPO_ROOT / "models/model_zoo.py", REPO_ROOT / "models/CCT.py", REPO_ROOT / "models/KWT.py",
+            )
+        },
+    }
+    reuse = getattr(args, "reuse_raw_models", None)
+    if reuse:
+        directory = Path(reuse).resolve()
+        request["reuse_raw_models"] = str(directory)
+        request["raw_header_sha256"] = sha256_file(directory / f"{model.zoo_name}.h")
+        request["raw_binary_sha256"] = sha256_file(directory / f"{model.zoo_name}.bin")
+    return request
+
+
+def packed_export_valid(model: ModelCase, out_dir: Path, args: argparse.Namespace) -> bool:
+    header, binary, metadata, marker = packed_paths(model, out_dir, args)
+    info, packing = read_json_or_none(marker), read_json_or_none(metadata)
+    if not isinstance(info, dict) or not isinstance(packing, dict):
+        return False
+    try:
+        return (info.get("request") == packed_request(model, args)
+                and info.get("header_sha256") == sha256_file(header)
+                and info.get("binary_sha256") == sha256_file(binary)
+                and info.get("metadata_sha256") == sha256_file(metadata)
+                and packing.get("format") == q8_weight_format(args)
+                and packing.get("vlen") == args.bncfu_packed_vlen
+                and packing.get("qtype") == args.bncfu_packed_qtype
+                and packing.get("packed_sha256") == sha256_file(binary)
+                and bool(packing.get("weights")))
+    except OSError:
+        return False
+
+
+def generate_packed_model(model: ModelCase, out_dir: Path, args: argparse.Namespace) -> int:
+    header, binary, metadata, marker = packed_paths(model, out_dir, args)
+    if args.dry_run:
+        reuse = getattr(args, "reuse_raw_models", None)
+        print(f"[pack preview] {model.zoo_name}: {q8_weight_format(args)} VLEN={args.bncfu_packed_vlen}; raw source={reuse or 'fresh Python export'}")
+        if reuse:
+            return 0
+        raw_args = argparse.Namespace(**vars(args))
+        raw_args.bncfu_int8_matmul = 0
+        raw_args.reuse_raw_models = None
+        raw_args.force_codegen = True
+        return generate_model(model, out_dir, raw_args)
+    if not args.force_codegen and packed_export_valid(model, out_dir, args):
+        print(f"[skip] verified packed export {model.zoo_name}: {header}")
+    else:
+        from bncfu_pack_model import pack_model
+        request = packed_request(model, args)
+        reuse = getattr(args, "reuse_raw_models", None)
+        if reuse:
+            raw_dir = Path(reuse).resolve()
+        else:
+            raw_args = argparse.Namespace(**vars(args))
+            raw_args.bncfu_int8_matmul = 0
+            raw_args.reuse_raw_models = None
+            # A packed cache miss must not reuse an unbound legacy raw cache.
+            raw_args.force_codegen = True
+            rc = generate_model(model, out_dir, raw_args)
+            if rc:
+                return rc
+            raw_dir = out_dir / "generated_models/int8mm0"
+        raw_header = raw_dir / f"{model.zoo_name}.h"
+        raw_binary = raw_dir / f"{model.zoo_name}.bin"
+        packed_header, packed_binary, packing = pack_model(
+            raw_header.read_text(), raw_binary.read_bytes(),
+            vlen=args.bncfu_packed_vlen, qtype=args.bncfu_packed_qtype)
+        packing["source_header"] = str(raw_header)
+        packing["source_binary"] = str(raw_binary)
+        header.parent.mkdir(parents=True, exist_ok=True)
+        header.write_text(packed_header)
+        binary.write_bytes(packed_binary)
+        write_json(metadata, packing)
+        write_json(marker, {"request": request, "header_sha256": sha256_file(header),
+                            "binary_sha256": sha256_file(binary), "metadata_sha256": sha256_file(metadata)})
+        print(f"[pack] {model.zoo_name}: {q8_weight_format(args)}, {len(packing['weights'])} W8 tensor(s), {len(packed_binary)} bytes")
+    if not packed_export_valid(model, out_dir, args):
+        raise RuntimeError(f"Packed export integrity check failed: {header}")
+    shutil.copy2(header, SW / "model.h")
+    shutil.copy2(binary, SW / "model.bin")
+    return 0
+
+
+def require_packed_build_inputs(model: ModelCase, hw: HardwarePreset, variant: SoftwareVariant,
+                                out_dir: Path, args: argparse.Namespace) -> None:
+    if not getattr(args, "bncfu_int8_matmul", 0):
+        return
+    ensure_int8_matmul_supported(args)
+    if (not hw.enable_bncfu or "bncfu" not in effective_opt(hw, variant, args).split()
+            or hw.vlen != args.bncfu_packed_vlen
+            or ("2b" if hw.with_q2 else "1.5b") != args.bncfu_packed_qtype):
+        raise SystemExit("Packed Q8 hardware/OPT/VLEN/qtype does not match exported weights")
+    if not args.dry_run:
+        if not packed_export_valid(model, out_dir, args):
+            raise SystemExit("Packed Q8 build requires a verified export; generate packed weights before building")
+        header, binary, _, _ = packed_paths(model, out_dir, args)
+        if (sha256_file(SW / "model.h") != sha256_file(header)
+                or sha256_file(SW / "model.bin") != sha256_file(binary)):
+            raise SystemExit("Packed Q8 public model staging does not match this model's verified export")
+
+
+def packed_build_signature(model: ModelCase, hw: HardwarePreset, variant: SoftwareVariant,
+                           out_dir: Path, args: argparse.Namespace) -> Dict[str, object]:
+    header, binary, metadata, _ = packed_paths(model, out_dir, args)
+    return {"make_vars": make_vars(hw, variant, args), "header_sha256": sha256_file(header),
+            "binary_sha256": sha256_file(binary), "metadata_sha256": sha256_file(metadata)}
+
+
 def generate_model(model: ModelCase, out_dir: Path, args: argparse.Namespace) -> int:
-    marker = out_dir / "generated_models" / f"{model.zoo_name}.model.generated"
-    model_h_copy = out_dir / "generated_models" / f"{model.zoo_name}.h"
-    model_bin_copy = out_dir / "generated_models" / f"{model.zoo_name}.bin"
+    ensure_int8_matmul_supported(args)
+    if getattr(args, "bncfu_int8_matmul", 0):
+        return generate_packed_model(model, out_dir, args)
+    generated_dir = out_dir / "generated_models" / "int8mm0"
+    marker = generated_dir / f"{model.zoo_name}.model.generated"
+    model_h_copy = generated_dir / f"{model.zoo_name}.h"
+    model_bin_copy = generated_dir / f"{model.zoo_name}.bin"
     if marker.exists() and model_h_copy.exists() and model_bin_copy.exists() and not args.force_codegen:
         print(f"[skip] generate {model.zoo_name}: {model_h_copy}")
-        shutil.copy2(model_h_copy, SW / "model.h")
-        shutil.copy2(model_bin_copy, SW / "model.bin")
+        if not args.dry_run:
+            shutil.copy2(model_h_copy, SW / "model.h")
+            shutil.copy2(model_bin_copy, SW / "model.bin")
         return 0
 
     cmd = [
@@ -235,11 +439,11 @@ def ablation_path_name(hw: HardwarePreset, variant: SoftwareVariant) -> Optional
 
 def make_vars(hw: HardwarePreset, variant: SoftwareVariant, args: argparse.Namespace) -> Dict[str, str]:
     cflags = list(variant.extra_cflags) + list(args.extra_cflag or ())
-    opt = variant.opt
-    if args.compare_mode == "ablation" and hw.enable_bncfu and variant.name == "fp32_attn":
-        opt = "bncfu"
+    opt = effective_opt(hw, variant, args)
     vars: Dict[str, str] = {
         "MAIN": "main",
+        "BUILD": f"build_kivi_{hw.name}_{artifact_variant_name(variant, args)}",
+        "BNCFU_INT8_MATMUL": str(getattr(args, "bncfu_int8_matmul", 0)),
         "TARGET": "vexii_soc",
         "MARCH": hw.march,
         "SPRAM": "1",
@@ -252,6 +456,7 @@ def make_vars(hw: HardwarePreset, variant: SoftwareVariant, args: argparse.Names
     if opt and "bncfu" in opt.split():
         vars.update({
             "BNCFU_REG_DEPTH": str(hw.reg_depth),
+            "BNCFU_WITH_Q2": "1" if hw.with_q2 else "0",
             "BNCFU_Q2T": "1" if hw.with_q2t else "0",
             "BNCFU_Q8": "1" if hw.with_q8 else "0",
             "BNCFU_QUANT_WIDTH": str(hw.quant_width),
@@ -268,15 +473,23 @@ def build_elf(
     out_dir: Path,
     args: argparse.Namespace,
 ) -> Tuple[Path, int]:
-    elf_path = out_dir / "elfs" / f"{model.zoo_name}__{hw.name}__{variant.name}.elf"
-    if elf_path.exists() and not args.force_build:
+    ensure_int8_matmul_supported(args)
+    require_packed_build_inputs(model, hw, variant, out_dir, args)
+    elf_path = out_dir / "elfs" / f"{model.zoo_name}__{hw.name}__{artifact_variant_name(variant, args)}.elf"
+    signature_path = elf_path.with_suffix(".elf.pack.json")
+    packed = bool(getattr(args, "bncfu_int8_matmul", 0))
+    signature = packed_build_signature(model, hw, variant, out_dir, args) if packed and not args.dry_run else None
+    cached = read_json_or_none(signature_path)
+    cache_valid = not packed or (isinstance(cached, dict) and cached.get("signature") == signature
+                                and elf_path.exists() and cached.get("elf_sha256") == sha256_file(elf_path))
+    if elf_path.exists() and not args.force_build and cache_valid:
         print(f"[skip] build {model.zoo_name}/{hw.name}/{variant.name}: {elf_path}")
         return elf_path, 0
 
     vars = make_vars(hw, variant, args)
-    cmd = ["make", "-C", str(SW), "-f", "Makefile", "clean", "compile"]
+    cmd = ["make", "-C", str(SW), "-f", "Makefile", "-B", "compile"]
     cmd += [f"{key}={value}" for key, value in vars.items()]
-    log_path = out_dir / "logs" / model.zoo_name / hw.name / variant.name / "build.log"
+    log_path = out_dir / "logs" / model.zoo_name / hw.name / artifact_variant_name(variant, args) / "build.log"
     rc = run_command(cmd, log_path, REPO_ROOT, None, args.dry_run)
     if rc == 0 and not args.dry_run:
         built = SW / "main.elf"
@@ -284,6 +497,8 @@ def build_elf(
             raise FileNotFoundError(f"Build succeeded but ELF is missing: {built}")
         elf_path.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(built, elf_path)
+        if packed:
+            write_json(signature_path, {"signature": signature, "elf_sha256": sha256_file(elf_path)})
     return elf_path, rc
 
 
@@ -295,13 +510,21 @@ def simulate(
     out_dir: Path,
     args: argparse.Namespace,
 ) -> Tuple[Path, int]:
-    log_path = out_dir / "logs" / model.zoo_name / hw.name / variant.name / "sim.log"
-    if log_path.exists() and not args.force_sim:
+    log_path = out_dir / "logs" / model.zoo_name / hw.name / artifact_variant_name(variant, args) / "sim.log"
+    command = sim_command(hw, elf)
+    packed = bool(getattr(args, "bncfu_int8_matmul", 0))
+    signature = {"elf_sha256": sha256_file(elf), "command": command} if packed and not args.dry_run else None
+    signature_path = log_path.with_suffix(".log.pack.json")
+    cache_valid = not packed or (signature is not None and read_json_or_none(signature_path) == signature)
+    if log_path.exists() and not args.force_sim and cache_valid:
         text = log_path.read_text(errors="ignore")
         if "[success]" in text or "[Done] Simulation done" in text:
             print(f"[skip] sim {model.zoo_name}/{hw.name}/{variant.name}: {log_path}")
             return log_path, 0
-    return log_path, run_command(sim_command(hw, elf), log_path, VEXII_ROOT, None, args.dry_run)
+    rc = run_command(command, log_path, VEXII_ROOT, None, args.dry_run)
+    if packed and rc == 0 and not args.dry_run:
+        write_json(signature_path, signature)
+    return log_path, rc
 
 
 def parse_ints(pattern: str, text: str) -> List[int]:
@@ -383,6 +606,7 @@ def parse_log(
     log_path: Path,
     build_rc: Optional[int],
     sim_rc: Optional[int],
+    args: Optional[argparse.Namespace] = None,
 ) -> Dict[str, object]:
     text = log_path.read_text(errors="ignore") if log_path.exists() else ""
     execution_times = parse_ints(r"Execution Time:\s*(\d+)", text)
@@ -414,6 +638,8 @@ def parse_log(
     row: Dict[str, object] = {
         "model": model.zoo_name,
         "variant": variant.name,
+        "bncfu_int8_matmul": getattr(args, "bncfu_int8_matmul", 0),
+        "q8_weight_format": q8_weight_format(args),
         "ablation_path": ablation_path_name(hw, variant) or "",
         "hardware": hw.name,
         "enable_bncfu_hw": hw.enable_bncfu,
@@ -567,6 +793,7 @@ def write_manifest(
         "hardware": [hw.__dict__ for hw in hws],
         "variants": [variant.__dict__ for variant in variants],
         "args": vars(args),
+        "q8_weight_format": q8_weight_format(args),
         "commands": {
             "script": str(Path(__file__).resolve()),
             "cwd": str(REPO_ROOT),
@@ -614,26 +841,33 @@ def main() -> None:
     parser.add_argument("--test-num", type=int, default=1)
     parser.add_argument("--out-dir", type=Path)
     parser.add_argument("--extra-cflag", action="append")
+    parser.add_argument(
+        "--bncfu-int8-matmul", type=int, choices=(0, 1), default=0,
+        help="Independent Q8 matmul switch (default: 0 = raw scalar Q8). 1 exports guarded Python-prepacked W8 linear weights for matching BNCFU hardware.",
+    )
+    parser.add_argument(
+        "--reuse-raw-models", type=Path,
+        help="With --bncfu-int8-matmul=1, pack existing <model>.h/.bin raw exports in this directory instead of invoking Python model codegen; hashes are recorded.",
+    )
     parser.add_argument("--force-codegen", action="store_true")
     parser.add_argument("--force-build", action="store_true")
     parser.add_argument("--force-sim", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--keep-going", action="store_true")
     args = parser.parse_args()
-
     if args.test_num <= 0:
         raise SystemExit("--test-num must be positive")
-
-    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    out_dir = (args.out_dir or (DEFAULT_OUT_ROOT / f"e2e_kivi_{stamp}")).resolve()
-    out_dir.mkdir(parents=True, exist_ok=True)
-
-    models = make_model_cases(args)
     hws = select_hardware(args)
     if args.variants is None:
         args.variants = "fp32_attn,kivi_bncfu_per_token" if args.compare_mode == "ablation" else "kivi_generic,kivi_bncfu"
     variants = select_variants(args.variants)
+    configure_int8_matmul(args, hws, variants)
+    ensure_int8_matmul_supported(args)
+    models = make_model_cases(args)
     ensure_preflight(models, args.dry_run, args.skip_ckpt)
+    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    out_dir = (args.out_dir or (DEFAULT_OUT_ROOT / f"e2e_kivi_{stamp}")).resolve()
+    out_dir.mkdir(parents=True, exist_ok=True)
     write_manifest(out_dir, models, hws, variants, args)
     print_selection(models, hws, variants)
 
@@ -646,6 +880,8 @@ def main() -> None:
             rows.append({
                 "model": model.zoo_name,
                 "variant": "codegen_failed",
+                "bncfu_int8_matmul": args.bncfu_int8_matmul,
+                "q8_weight_format": q8_weight_format(args),
                 "hardware": "",
                 "build_rc": codegen_rc,
                 "sim_rc": None,
@@ -665,6 +901,8 @@ def main() -> None:
                     rows.append({
                         "model": model.zoo_name,
                         "variant": variant.name,
+                        "bncfu_int8_matmul": args.bncfu_int8_matmul,
+                        "q8_weight_format": q8_weight_format(args),
                         "hardware": hw.name,
                         "build_rc": build_rc,
                         "sim_rc": None,
@@ -674,7 +912,7 @@ def main() -> None:
                     continue
 
                 log_path, sim_rc = simulate(model, hw, variant, elf, out_dir, args)
-                rows.append(parse_log(model, hw, variant, log_path, build_rc, sim_rc))
+                rows.append(parse_log(model, hw, variant, log_path, build_rc, sim_rc, args=args))
                 if sim_rc != 0 and not args.keep_going:
                     raise SystemExit(sim_rc)
 
