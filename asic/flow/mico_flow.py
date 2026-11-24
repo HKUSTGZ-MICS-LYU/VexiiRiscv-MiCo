@@ -8,6 +8,7 @@ import json
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -118,6 +119,15 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--no-btb", action="store_true",
                         help="omit the soft BTB array for a lightweight APR smoke")
+    parser.add_argument("--coral-rvv-memory", action="store_true",
+                        help="enable Coral RVV vector memory and synthesize the Coral RVV core RTL")
+    parser.add_argument("--coral-rvv-vram", action="store_true",
+                        help="add the Coral RVV VRAM window (implies --coral-rvv-memory)")
+    parser.add_argument("--coral-rvv-external", action="store_true",
+                        help="instantiate the Coral RVV coprocessor outside the CPU plugin")
+    parser.add_argument("--extra-gen-args", default="",
+                        help="extra MiCoSocGen arguments, shell-quoted; pass with '=' "
+                             "(e.g. --extra-gen-args='--l2-cache')")
     parser.add_argument("--from-step", help="resume ASIC flow from this SiliconCompiler step")
     parser.add_argument("--to-step", help="stop ASIC flow after this SiliconCompiler step")
     parser.add_argument("--build-dir", type=Path, default=ROOT / "asic" / "build")
@@ -424,10 +434,24 @@ def active_sram_macros(rtl: Path, manifest: dict) -> tuple[set[str], list[dict]]
         kind = classify_memory(width, mask_width, mask_enable)
         carrier_width = storage_width_for_mask(width, mask_width, mask_enable)
         depth = params["wordCount"]
-        macro = (
-            select_packed_macro(manifest, width, depth)
-            if kind == "byte_lane" else None
-        ) or select_macro(manifest, carrier_width, depth)
+        try:
+            macro = (
+                select_packed_macro(manifest, width, depth)
+                if kind == "byte_lane" else None
+            ) or select_macro(manifest, carrier_width, depth)
+        except ValueError:
+            # Matches the wrapper's soft fallback: shapes no carrier covers are
+            # synthesized to registers and claim no macro.
+            records.append({
+                "kind": kind,
+                "logical_width": width,
+                "mask_width": mask_width,
+                "carrier_width": carrier_width,
+                "word_count": depth,
+                "macro": None,
+                "packing": "soft",
+            })
+            continue
         names.add(macro["name"])
         records.append({
             "kind": kind,
@@ -463,6 +487,7 @@ def generator_args(args: argparse.Namespace, staging: Path) -> list[str]:
             "--with-late-alu", "--allow-bypass-from", "0",
             "--div-radix", "4",
             "--ram-kbytes", str(args.ram_kbytes),
+            "--sparse-mem",
             "--netlist-directory", str(staging), "--netlist-name", "MiCoSoc",
         ]
     else:
@@ -517,7 +542,51 @@ def generator_args(args: argparse.Namespace, staging: Path) -> list[str]:
             result.append("--bitnet-cfu-without-q2t")
         if args.with_q8:
             result.append("--bitnet-cfu-with-q8")
+    if getattr(args, "coral_rvv_memory", False):
+        result.append("--with-coral-rvv-memory")
+    if getattr(args, "coral_rvv_vram", False):
+        result.append("--coral-rvv-vram")
+    if getattr(args, "coral_rvv_external", False):
+        result.append("--with-coral-rvv-external")
+    if getattr(args, "extra_gen_args", ""):
+        result.extend(shlex.split(args.extra_gen_args))
     return result
+
+
+CORAL_SOURCES = ROOT / "src" / "main" / "resources" / "coralnpu" / "CoralRvvSources.f"
+
+
+def coral_rvv_enabled(args: argparse.Namespace) -> bool:
+    return args.coral_rvv_memory or args.coral_rvv_vram or args.coral_rvv_external
+
+
+def prepare_coral_rtl(staging: Path) -> Path:
+    """Convert the Coral RVV SystemVerilog to synthesisable Verilog with sv2v.
+
+    The checked-in RTL uses `parameter type`, which the yosys builtin frontend
+    cannot read; sv2v specialises it away. The manifest's standalone .svh units
+    are skipped: every unit that needs them includes rvv_backend.svh (pulled in
+    via the CoralNpuRvvIncludes.h shim), which orders the declarations. The
+    SYNTHESIS define matches the one SiliconCompiler passes for MiCoSoc.v and
+    elides the simulation-only assertion blocks.
+    """
+    if shutil.which("sv2v") is None:
+        raise RuntimeError("sv2v is required on PATH to synthesize the Coral RVV core")
+    sources = []
+    for line in CORAL_SOURCES.read_text().splitlines():
+        entry = line.split("#", 1)[0].strip()
+        if entry and not entry.endswith(".svh"):
+            sources.append(str(ROOT / entry))
+    output = staging / "coral_rvv_synth.v"
+    command = [
+        "sv2v", "-D", "SYNTHESIS",
+        "-I", str(ROOT / "coralnpu" / "hdl" / "verilog" / "rvv" / "inc"),
+        *sources,
+    ]
+    print("Converting Coral RVV RTL:", " ".join(shlex.quote(item) for item in command))
+    with output.open("w") as fd:
+        subprocess.run(command, cwd=ROOT, check=True, stdout=fd)
+    return output
 
 
 def generate_rtl(args: argparse.Namespace, staging: Path) -> Path:
@@ -541,6 +610,7 @@ def configure_project(
     prepared: dict | None,
     blackbox_cells: Path | None,
     active_macro_names: set[str] | None,
+    coral_rtl: Path | None = None,
 ):
     from siliconcompiler import ASIC, Design
     from siliconcompiler.flows import asicflow, synflow
@@ -549,6 +619,8 @@ def configure_project(
     design = Design("MiCoSoc")
     design.set_topmodule("MiCoSoc", fileset="rtl")
     design.add_file(rtl, fileset="rtl", filetype="verilog")
+    if coral_rtl is not None:
+        design.add_file(coral_rtl, fileset="rtl", filetype="verilog")
     design.add_define("SYNTHESIS", fileset="rtl")
     if wrapper is not None:
         design.add_file(wrapper, fileset="rtl", filetype="verilog")
@@ -756,6 +828,11 @@ def collect_metrics(
         },
         "ram_kbytes": args.ram_kbytes,
         "ram_port": args.ram_port,
+        "coral_rvv": {
+            "memory": args.coral_rvv_memory,
+            "vram": args.coral_rvv_vram,
+            "external": args.coral_rvv_external,
+        },
         "macro_halo": args.macro_halo,
         "wrapper": wrapper_metadata,
         "fallback_policy": "non-single-port RAMs remain soft and are synthesized as FF",
@@ -819,6 +896,7 @@ def main() -> int:
             raise RuntimeError(f"--skip-generate requested but {rtl} is absent")
     else:
         rtl = generate_rtl(args, staging)
+    coral_rtl = prepare_coral_rtl(staging) if coral_rvv_enabled(args) else None
 
     if args.sram_backend == "ics55" and manifest_path is None:
         manifest_path = prepare_ics55_sram_manifest(args, run_root, rtl)
@@ -885,7 +963,8 @@ def main() -> int:
         wrapper_metadata["active_macros"] = sorted(active_macro_names)
         wrapper_metadata["memory_instances"] = active_memory_records
     project = configure_project(
-        args, rtl, sdc, wrapper, prepared, blackbox_cells, active_macro_names or None
+        args, rtl, sdc, wrapper, prepared, blackbox_cells, active_macro_names or None,
+        coral_rtl,
     )
     if args.step == "asic" and args.pdk == "ics55":
         if args.to_step in ("write.gds", "write.views"):

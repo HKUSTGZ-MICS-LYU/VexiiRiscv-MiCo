@@ -33,6 +33,18 @@ conda run -n silicon python asic/flow/mico_flow.py \
 
 The generated `MiCoSoc.v` exposes `system_ramPort_node_bus_a_*` request signals and `system_ramPort_node_bus_d_*` response signals. `metrics.json` records `ram_port: true`; the actual SRAM instance list then excludes the large main RAM while retaining the other SoC memories.
 
+## Sparse Memory Port
+
+Passing `--sparse-mem` to `MiCoSocGen` or `MiCoSocSim` now exposes the existing sparse-memory window as `system_sparseMemPort_node_bus_a_*` and `system_sparseMemPort_node_bus_d_*`. The port uses the CPU memory-bus data width, has a 32-bit address, and is decoded at `0x82000000` with a 256 MiB window. In `MiCoSocSim`, `MemoryAgent` drives this top-level port; the host-side `SparseMemory` remains responsible for sparse storage and ELF loading. Unlike `--ram-port`, this option does not remove the internal main RAM at `0x80000000`.
+
+Generate a standalone RTL view with both memory interfaces as needed:
+
+```bash
+conda run -n mico_env sbt \
+  "runMain vexiiriscv.soc.mico.MiCoSocGen --sparse-mem \
+  --ram-port --netlist-directory /tmp/mico-soc-rtl"
+```
+
 Run the checked-in view validation without SiliconCompiler:
 
 ```bash
