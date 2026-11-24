@@ -18,7 +18,7 @@
 	path = sw
 	url = https://github.com/HKUSTGZ-MICS-LYU/MiCo-SW.git
 [submodule "coralnpu"]
-	path = coralnpu
+	path = ext/coralnpu
 	url = https://github.com/Jzjerry/coralnpu.git
 [submodule "ext/vicuna2_core"]
 	path = ext/vicuna2_core

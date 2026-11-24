@@ -580,7 +580,7 @@ def prepare_coral_rtl(staging: Path) -> Path:
     output = staging / "coral_rvv_synth.v"
     command = [
         "sv2v", "-D", "SYNTHESIS",
-        "-I", str(ROOT / "coralnpu" / "hdl" / "verilog" / "rvv" / "inc"),
+        "-I", str(ROOT / "ext" / "coralnpu" / "hdl" / "verilog" / "rvv" / "inc"),
         *sources,
     ]
     print("Converting Coral RVV RTL:", " ".join(shlex.quote(item) for item in command))

@@ -225,7 +225,7 @@ def main():
     rtl_manifest = ROOT / "src/main/resources/coralnpu/CoralRvvSources.f"
     artifact_sources += [ROOT / line.split("#")[0].strip() for line in rtl_manifest.read_text().splitlines()
                          if line.split("#")[0].strip()]
-    artifact_sources += sorted((ROOT / "coralnpu/hdl/verilog/rvv/inc").glob("*"))
+    artifact_sources += sorted((ROOT / "ext/coralnpu/hdl/verilog/rvv/inc").glob("*"))
     manifest["source_sha256"] = {}
     for path in sorted(set(artifact_sources)):
         if not path.is_file():

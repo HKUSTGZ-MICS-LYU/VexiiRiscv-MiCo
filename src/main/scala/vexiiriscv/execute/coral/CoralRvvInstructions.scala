@@ -12,9 +12,9 @@ import vexiiriscv.riscv.{IntRegFile, PC_READ, RD, RS1, RS2, Resource, SingleDeco
   * emitted when `rvv_backend_decode_unit_ari.sv` has an arm for it in the EMUL
   * block, in the EEW block and in `check_special`, and when the optional
   * sub-opcode field selects a case that block implements. Sources:
-  *   coralnpu/hdl/verilog/rvv/design/rvv_backend_decode_unit_ari.sv
-  *   coralnpu/hdl/verilog/rvv/design/rvv_backend_decode_unit_lsu.sv
-  *   coralnpu/hdl/verilog/rvv/inc/rvv_backend.svh
+  *   ext/coralnpu/hdl/verilog/rvv/design/rvv_backend_decode_unit_ari.sv
+  *   ext/coralnpu/hdl/verilog/rvv/design/rvv_backend_decode_unit_lsu.sv
+  *   ext/coralnpu/hdl/verilog/rvv/inc/rvv_backend.svh
   *
   * An encoding mask only pins the constant instruction bits. It cannot check the
   * active vill/SEW/LMUL/EMUL, register-group alignment and overlap, vstart, the

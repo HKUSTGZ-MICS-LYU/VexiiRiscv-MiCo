@@ -19,5 +19,5 @@ exec verilator \
   --language 1800-2017 \
   -Wno-fatal \
   --top-module CoralNpuRvvCoreWrapper \
-  -I"$repo_root/coralnpu/hdl/verilog/rvv/inc" \
+  -I"$repo_root/ext/coralnpu/hdl/verilog/rvv/inc" \
   "${sources[@]}"

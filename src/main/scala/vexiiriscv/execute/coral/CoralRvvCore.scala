@@ -31,7 +31,7 @@ object CoralRvvCore {
 
   /** Use for tools that do not copy blackbox headers beside their sources. */
   def rtlIncludeDirectory(repositoryRoot: String = "."): String =
-    new File(repositoryRoot, "coralnpu/hdl/verilog/rvv/inc").getCanonicalPath
+    new File(repositoryRoot, "ext/coralnpu/hdl/verilog/rvv/inc").getCanonicalPath
 }
 
 case class CoralRvvInstruction() extends Bundle {

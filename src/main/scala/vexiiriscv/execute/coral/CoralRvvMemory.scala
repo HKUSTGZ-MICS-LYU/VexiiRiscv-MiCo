@@ -218,7 +218,7 @@ case class CoralRvvMemoryCompletion() extends Bundle {
   * an answer).
   *
   * Address generation is a per-byte address/active table, mirroring Coral's own
-  * LsuSlot (`coralnpu/hdl/chisel/src/coralnpu/scalar/Lsu.scala`):
+  * LsuSlot (`ext/coralnpu/hdl/chisel/src/coralnpu/scalar/Lsu.scala`):
   * - unit-stride and whole-register: byte b of slot s is at `base + 16*s + b`;
   * - mask: the same, with only ceil(vl/8) bytes active;
   * - strided: the slot base advances by `stride * elementsPerRegister`, and byte

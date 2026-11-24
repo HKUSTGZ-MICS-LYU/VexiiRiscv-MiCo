@@ -86,10 +86,10 @@ class CoralRvvCoreAbiSpec extends AnyFunSuite {
     assert(new File(CoralRvvCore.rtlIncludeDirectory(repositoryRoot.getPath)).isDirectory)
 
     val upstream = "addResource\\(\"([^\"]+)\"\\)".r.findAllMatchIn(
-      read("coralnpu/hdl/chisel/src/coralnpu/rvv/RvvCore.scala"))
-      .map(m => "coralnpu/" + m.group(1)).toVector
+      read("ext/coralnpu/hdl/chisel/src/coralnpu/rvv/RvvCore.scala"))
+      .map(m => "ext/coralnpu/" + m.group(1)).toVector
     assert(upstream.nonEmpty)
-    assert(entries.filter(_.startsWith("coralnpu/")) == upstream)
+    assert(entries.filter(_.startsWith("ext/coralnpu/")) == upstream)
     val shim = "src/main/resources/coralnpu/CoralNpuRvvIncludes.h"
     assert(entries.contains(shim))
     assert(entries.indexOf(shim) < entries.indexWhere(_.endsWith(".sv")),

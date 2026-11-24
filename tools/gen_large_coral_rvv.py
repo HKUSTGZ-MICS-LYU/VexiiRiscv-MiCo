@@ -174,7 +174,7 @@ def provenance(converter):
             return None
 
     repositories = {}
-    for relative in (".", "coralnpu", "ext/SpinalHDL"):
+    for relative in (".", "ext/coralnpu", "ext/SpinalHDL"):
         directory = ROOT / relative
         repositories[relative] = {
             "commit": capture(["git", "rev-parse", "HEAD"], directory),
@@ -230,7 +230,7 @@ def main(argv=None):
                                        for t in ["vexiiriscv.soc.mico.MiCoSocGen", *gen_args])
     generation = [*launch, sbt_main]
     conversion = [args.sv2v, "-D", "SYNTHESIS", "-I",
-                  str(ROOT / "coralnpu/hdl/verilog/rvv/inc"),
+                  str(ROOT / "ext/coralnpu/hdl/verilog/rvv/inc"),
                   *map(str, (p for p in dependencies if p.suffix != ".svh"))]
     output = out / (args.netlist_name + ".v")
     lint = ["verilator", "--lint-only", "--language", "1364-2005", "-Wno-fatal",

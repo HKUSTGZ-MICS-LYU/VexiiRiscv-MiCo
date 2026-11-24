@@ -54,7 +54,7 @@ class CoralRvvInstructionsSpec extends AnyFunSuite {
   // Mechanical coverage is opcode-level, not proof of every legal operand form.
   // Native execution and negative form checks live in CoralRvvInstructionSetSim.
   test("Coral's integer opcode table has no silently omitted opcodes") {
-    val source = scala.io.Source.fromFile("coralnpu/hdl/verilog/rvv/inc/rvv_backend.svh")
+    val source = scala.io.Source.fromFile("ext/coralnpu/hdl/verilog/rvv/inc/rvv_backend.svh")
     val lines = try source.getLines().toVector finally source.close()
     val param6 = """\s*parameter\s+([A-Za-z0-9_]+)\s*=\s*6'b([01_]+);.*""".r
     val param5 = """\s*parameter\s+([A-Za-z0-9_]+)\s*=\s*5'b([01_]+);.*""".r
