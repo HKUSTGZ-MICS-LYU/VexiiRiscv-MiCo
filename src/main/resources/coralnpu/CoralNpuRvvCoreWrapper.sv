@@ -216,8 +216,19 @@ module CoralNpuRvvCoreWrapper(
   logic [1:0] uop_lsu_ready_rvv2lsu;
   RVVConfigState vector_csr;
   RVVConfigState config_state;
-  ROB2RT_t [3:0] rd_rob2rt_o;
+  ROB2RT_t [5:0] rd_rob2rt_o;
+  logic [5:0] rd_valid_rob2rt_o;
+  logic [3:0][31:0] freg_read_data;
+  logic [7:0] lsu_vl_update_data;
+  logic [1:0][4:0] uop_lsu_ff_tail_index_lsu2rvv;
   RVVInstruction trap_data;
+
+  // Integer-only Vexii boundary: floating point and VME/Zvt channels are absent
+  // upstream unless ZVE32F_ON / ZVT_ON are defined, so tie the integer build's
+  // unused inputs low and leave the unused outputs unconnected.
+  assign freg_read_data = '0;
+  assign lsu_vl_update_data = '0;
+  assign uop_lsu_ff_tail_index_lsu2rvv = '0;
 
   assign inst_valid = {inst_3_valid, inst_2_valid, inst_1_valid, inst_0_valid};
   assign inst_data[0].pc = inst_0_bits_pc;
@@ -307,14 +318,26 @@ module CoralNpuRvvCoreWrapper(
   // always accepted. Do not substitute vcsr.xsat or raw ROB vxsaturate bits.
   // The host must capture every valid pulse; there is no backpressure or replay.
 
-  RvvCore #(.N(4)) core(
-      .clk(clk), .rstn(rstn), .vstart(vstart), .vxrm(vxrm), .vxsat(vxsat),
+  RvvCore #(
+      .N(4),
+      .RegDataT(logic [31:0]),
+      .VRegDataT(logic [127:0]),
+      .RegAddrT(logic [4:0]),
+      .MaskT(logic [15:0])
+  ) core(
+      .clk(clk), .rstn(rstn),
+      .vstart(vstart), .vstart_valid(1'b1), .vxrm(vxrm), .vxsat(vxsat),
+      .frm(3'b0), .flush(1'b0),
+      .lsu_vl_update_valid(1'b0), .lsu_vl_update_data(lsu_vl_update_data),
       .inst_valid(inst_valid), .inst_data(inst_data), .inst_ready(inst_ready),
       .reg_read_valid(reg_read_valid), .reg_read_data(reg_read_data),
+      .freg_read_data(freg_read_data),
       .reg_write_valid(reg_write_valid), .reg_write_addr(reg_write_addr),
       .reg_write_data(reg_write_data), .async_rd_valid(async_rd_valid),
       .async_rd_addr(async_rd_bits_addr), .async_rd_data(async_rd_bits_data),
       .async_rd_ready(async_rd_ready),
+      .async_frd_valid(), .async_frd_addr(), .async_frd_data(),
+      .async_frd_ready(1'b1),
       .uop_lsu_valid_rvv2lsu(uop_lsu_valid_rvv2lsu),
       .uop_lsu_idx_valid_rvv2lsu(uop_lsu_idx_valid_rvv2lsu),
       .uop_lsu_idx_addr_rvv2lsu(uop_lsu_idx_addr_rvv2lsu),
@@ -329,17 +352,20 @@ module CoralNpuRvvCoreWrapper(
       .uop_lsu_addr_lsu2rvv(uop_lsu_addr_lsu2rvv),
       .uop_lsu_wdata_lsu2rvv(uop_lsu_wdata_lsu2rvv),
       .uop_lsu_last_lsu2rvv(uop_lsu_last_lsu2rvv),
+      .uop_lsu_ff_tail_index_lsu2rvv(uop_lsu_ff_tail_index_lsu2rvv),
       .uop_lsu_ready_rvv2lsu(uop_lsu_ready_rvv2lsu),
-      .wr_vxsat_valid(saturation_valid), .wr_vxsat(saturation_payload),
       .vcsr_valid(vcsr_valid), .vector_csr(vector_csr), .vcsr_ready(vcsr_ready),
       .config_state_valid(configStateValid), .config_state(config_state),
+      .vme_mtype_valid_o(), .vme_mtype_data_o(), .vme_mtype_tag_o(),
       .rvv_idle(rvv_idle), .queue_capacity(queue_capacity),
-      .rd_rob2rt_o(rd_rob2rt_o), .trap_valid_o(trap_valid),
-      .trap_data_o(trap_data)
+      .rd_rob2rt_o(rd_rob2rt_o), .rd_valid_rob2rt_o(rd_valid_rob2rt_o),
+      .trap_valid_o(trap_valid), .trap_data_o(trap_data),
+      .wr_vxsat_valid_o(saturation_valid), .wr_vxsat_o(saturation_payload),
+      .wr_fflags_valid_o(), .wr_fflags_o()
   );
 
 `define CONNECT_RT(I) \
-  assign rd_rob2rt_o_``I``_w_valid = rd_rob2rt_o[``I``].w_valid; \
+  assign rd_rob2rt_o_``I``_w_valid = rd_rob2rt_o[``I``].w_valid & rd_valid_rob2rt_o[``I``]; \
   assign rd_rob2rt_o_``I``_w_index = rd_rob2rt_o[``I``].w_index; \
   assign rd_rob2rt_o_``I``_w_data = rd_rob2rt_o[``I``].w_data; \
   assign rd_rob2rt_o_``I``_w_type = rd_rob2rt_o[``I``].w_type; \

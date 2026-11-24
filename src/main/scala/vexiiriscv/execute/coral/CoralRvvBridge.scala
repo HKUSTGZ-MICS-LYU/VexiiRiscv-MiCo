@@ -415,6 +415,8 @@ class CoralRvvBridge(repositoryRoot: String = ".", withMemory: Boolean = false,
     Mux(maskMemory, maskVstart.resize(7 bits), io.vstart))
   presentedContext.groupBytes := Mux(wholeRegisterMemory, wholeRegisterBytes,
     Mux(maskMemory, U(16, 8 bits), reducedGroupBytes))
+  presentedContext.registerGroupBytes := Mux(wholeRegisterMemory, wholeRegisterBytes,
+    Mux(maskMemory, U(16, 8 bits), memoryGroupBytes))
 
   io.config.vl := shadowVl
   io.config.vtype := 0

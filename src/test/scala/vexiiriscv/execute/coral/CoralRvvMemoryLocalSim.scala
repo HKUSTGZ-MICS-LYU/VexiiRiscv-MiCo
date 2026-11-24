@@ -37,6 +37,7 @@ object CoralRvvMemoryLocalSim extends App {
       dut.io.context.fields #= 1
       dut.io.context.indexShift #= 0
       dut.io.context.groupBytes #= 16
+      dut.io.context.registerGroupBytes #= 16
       dut.io.bus.cmd.ready #= true
       dut.io.bus.rsp.valid #= false
       dut.io.bus.rsp.id #= 0
@@ -155,6 +156,7 @@ object CoralRvvMemoryLocalSim extends App {
         dut.io.context.vl #= vl
         dut.io.context.vstart #= vstart
         dut.io.context.groupBytes #= groupBytes
+        dut.io.context.registerGroupBytes #= groupBytes
         dut.io.context.stride #= stride
         dut.io.context.fields #= 1
         dut.io.context.indexShift #= 0

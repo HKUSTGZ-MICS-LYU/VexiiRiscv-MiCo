@@ -1,8 +1,9 @@
 # Canonical ordered Coral RVV dependencies, relative to the VexiiMico root.
-# Native entries follow ext/coralnpu/hdl/chisel/src/coralnpu/rvv/RvvCore.scala.
-# The .h shim retains shared declarations when Spinal filters .svh units.
-ext/coralnpu/hdl/verilog/rvv/inc/rvv_backend_config.svh
+# Generated from ext/coralnpu RvvCore.scala addResource order (f385a31b).
+# Floating-point and VME/Zvt units are opt-out: the Vexii boundary is
+# integer-only and does not define ZVE32F_ON or ZVT_ON.
 ext/coralnpu/hdl/verilog/rvv/inc/rvv_backend_define.svh
+ext/coralnpu/hdl/verilog/rvv/inc/rvv_backend_opcode.svh
 ext/coralnpu/hdl/verilog/rvv/inc/rvv_backend.svh
 ext/coralnpu/hdl/verilog/rvv/inc/rvv_backend_sva.svh
 ext/coralnpu/hdl/verilog/rvv/inc/rvv_backend_alu.svh
@@ -10,15 +11,35 @@ ext/coralnpu/hdl/verilog/rvv/inc/rvv_backend_dispatch.svh
 ext/coralnpu/hdl/verilog/rvv/inc/rvv_backend_div.svh
 ext/coralnpu/hdl/verilog/rvv/inc/rvv_backend_pmtrdt.svh
 src/main/resources/coralnpu/CoralNpuRvvIncludes.h
+ext/coralnpu/hdl/verilog/rvv/common/adder.sv
+ext/coralnpu/hdl/verilog/rvv/common/arb_round_robin.sv
+ext/coralnpu/hdl/verilog/rvv/common/barrel_shifter.sv
+ext/coralnpu/hdl/verilog/rvv/common/handshake_ff.sv
+ext/coralnpu/hdl/verilog/rvv/common/handshake_multistage_ctrl.sv
+ext/coralnpu/hdl/verilog/rvv/common/handshake_multi_fifo.sv
 ext/coralnpu/hdl/verilog/rvv/common/cdffr.sv
-ext/coralnpu/hdl/verilog/rvv/common/compressor_3_2.sv
-ext/coralnpu/hdl/verilog/rvv/common/compressor_4_2.sv
+ext/coralnpu/hdl/verilog/rvv/common/clz.sv
+ext/coralnpu/hdl/verilog/rvv/common/compressor_3to2.sv
+ext/coralnpu/hdl/verilog/rvv/common/compressor_4to2.sv
+ext/coralnpu/hdl/verilog/rvv/common/compressor_tree_4to2.sv
+ext/coralnpu/hdl/verilog/rvv/common/compressor_tree_8to2.sv
+ext/coralnpu/hdl/verilog/rvv/common/compressor_tree_16to2_dadda.sv
+ext/coralnpu/hdl/verilog/rvv/common/prefix_adder_han_carlson_64b.sv
+ext/coralnpu/hdl/verilog/rvv/common/prefix_adder_han_carlson_simd32.sv
+ext/coralnpu/hdl/verilog/rvv/common/brent_kung_prefix_sum_16.sv
+ext/coralnpu/hdl/verilog/rvv/common/priority_encoder_tree.sv
+ext/coralnpu/hdl/verilog/rvv/common/barrel_shifter_tree.sv
+ext/coralnpu/hdl/verilog/rvv/common/compound_incrementer_simd32.sv
 ext/coralnpu/hdl/verilog/rvv/common/dff.sv
 ext/coralnpu/hdl/verilog/rvv/common/edff.sv
 ext/coralnpu/hdl/verilog/rvv/common/edff_2d.sv
 ext/coralnpu/hdl/verilog/rvv/common/multi_fifo.sv
+ext/coralnpu/hdl/verilog/rvv/common/intdivider.sv
 ext/coralnpu/hdl/verilog/rvv/design/Aligner.sv
 ext/coralnpu/hdl/verilog/rvv/design/RvvFrontEnd.sv
+ext/coralnpu/hdl/verilog/rvv/design/rvv_backend_alu_addsub_p0_datapath.sv
+ext/coralnpu/hdl/verilog/rvv/design/rvv_backend_alu_addsub_p1_datapath.sv
+ext/coralnpu/hdl/verilog/rvv/design/rvv_backend_alu_shift_datapath.sv
 ext/coralnpu/hdl/verilog/rvv/design/rvv_backend_alu_unit_addsub.sv
 ext/coralnpu/hdl/verilog/rvv/design/rvv_backend_alu_unit_execution_p1.sv
 ext/coralnpu/hdl/verilog/rvv/design/rvv_backend_alu_unit_mask_viota.sv
@@ -27,11 +48,16 @@ ext/coralnpu/hdl/verilog/rvv/design/rvv_backend_alu_unit_other.sv
 ext/coralnpu/hdl/verilog/rvv/design/rvv_backend_alu_unit_shift.sv
 ext/coralnpu/hdl/verilog/rvv/design/rvv_backend_alu_unit.sv
 ext/coralnpu/hdl/verilog/rvv/design/rvv_backend_alu.sv
+ext/coralnpu/hdl/verilog/rvv/design/rvv_backend_arb.sv
 ext/coralnpu/hdl/verilog/rvv/design/rvv_backend_decode_unit.sv
 ext/coralnpu/hdl/verilog/rvv/design/rvv_backend_decode_unit_ari.sv
 ext/coralnpu/hdl/verilog/rvv/design/rvv_backend_decode_unit_lsu.sv
 ext/coralnpu/hdl/verilog/rvv/design/rvv_backend_decode_ctrl.sv
 ext/coralnpu/hdl/verilog/rvv/design/rvv_backend_decode.sv
+ext/coralnpu/hdl/verilog/rvv/design/rvv_backend_decode_unit_ari_de2.sv
+ext/coralnpu/hdl/verilog/rvv/design/rvv_backend_decode_unit_lsu_de2.sv
+ext/coralnpu/hdl/verilog/rvv/design/rvv_backend_decode_unit_de2.sv
+ext/coralnpu/hdl/verilog/rvv/design/rvv_backend_decode_de2.sv
 ext/coralnpu/hdl/verilog/rvv/design/rvv_backend_dispatch_bypass.sv
 ext/coralnpu/hdl/verilog/rvv/design/rvv_backend_dispatch_ctrl.sv
 ext/coralnpu/hdl/verilog/rvv/design/rvv_backend_dispatch_operand.sv
@@ -40,16 +66,21 @@ ext/coralnpu/hdl/verilog/rvv/design/rvv_backend_dispatch_raw_uop_rob.sv
 ext/coralnpu/hdl/verilog/rvv/design/rvv_backend_dispatch_raw_uop_uop.sv
 ext/coralnpu/hdl/verilog/rvv/design/rvv_backend_dispatch_structure_hazard.sv
 ext/coralnpu/hdl/verilog/rvv/design/rvv_backend_dispatch.sv
-ext/coralnpu/hdl/verilog/rvv/design/rvv_backend_div_unit_divider.sv
 ext/coralnpu/hdl/verilog/rvv/design/rvv_backend_div_unit.sv
 ext/coralnpu/hdl/verilog/rvv/design/rvv_backend_div.sv
+ext/coralnpu/hdl/verilog/rvv/design/rvv_backend_sqrt7_rec7.sv
 ext/coralnpu/hdl/verilog/rvv/design/rvv_backend_lsu_remap.sv
-ext/coralnpu/hdl/verilog/rvv/design/rvv_backend_mul_unit_mul8.sv
+ext/coralnpu/hdl/verilog/rvv/design/rvv_backend_mac_eew32_datapath.sv
 ext/coralnpu/hdl/verilog/rvv/design/rvv_backend_mac_unit.sv
-ext/coralnpu/hdl/verilog/rvv/design/rvv_backend_mul_unit.sv
+ext/coralnpu/hdl/verilog/rvv/design/rvv_backend_mul_eew32_datapath.sv
+ext/coralnpu/hdl/verilog/rvv/design/rvv_backend_mul_unit_mul8.sv
 ext/coralnpu/hdl/verilog/rvv/design/rvv_backend_mulmac.sv
+ext/coralnpu/hdl/verilog/rvv/design/rvv_backend_pmtrdt_unit_permutation.sv
+ext/coralnpu/hdl/verilog/rvv/design/rvv_backend_pmtrdt_unit_reduction_alu.sv
+ext/coralnpu/hdl/verilog/rvv/design/rvv_backend_pmtrdt_unit_reduction.sv
 ext/coralnpu/hdl/verilog/rvv/design/rvv_backend_pmtrdt_unit.sv
 ext/coralnpu/hdl/verilog/rvv/design/rvv_backend_pmtrdt.sv
+ext/coralnpu/hdl/verilog/rvv/design/rvv_backend_retire_waw.sv
 ext/coralnpu/hdl/verilog/rvv/design/rvv_backend_retire.sv
 ext/coralnpu/hdl/verilog/rvv/design/rvv_backend_rob.sv
 ext/coralnpu/hdl/verilog/rvv/design/rvv_backend_vrf_reg.sv

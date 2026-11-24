@@ -55,6 +55,11 @@ case class CoralRvvMemoryContext() extends Bundle {
   val sew = Bits(3 bits)
   val vstart = UInt(7 bits)
   val groupBytes = UInt(8 bits)
+  /** Bytes the architectural (vtype) LMUL group covers. Segmented fields use
+    * this as their register stride even when the backend reduces LMUL for
+    * execution, because the architectural register group never shrinks.
+    */
+  val registerGroupBytes = UInt(8 bits)
   /** Constant-stride byte distance between consecutive elements (rs2). Ignored by
     * every other form, but kept zero so the slot advance is well defined.
     */
@@ -278,10 +283,13 @@ class CoralRvvMemory(vramAt: BigInt = 0, vramBytes: Int = 0) extends Component {
   val useLocal = Reg(Bool()) init (False)
   // A segmented instruction's group is `fields` interleaved register groups of the
   // architectural LMUL, walked lmul-major / field-minor (Coral's LsuVectorLoop).
-  // The destination register is `vd + field*registersPerLmul + lmul`, which is
+  // The destination register is `vd + field*registerStride + lmul`, which is
   // exactly what `vd_offset` in the native decode unit produces.
   // Fractional LMUL still occupies one whole register window, so round up.
+  // The backend may reduce LMUL to the active prefix, so the slot count uses the
+  // reduced group while the architectural register stride uses the original one.
   val registersPerLmul = ((context.groupBytes + 15) >> 4).resize(5)
+  val registerStride = ((context.registerGroupBytes + 15) >> 4).resize(5)
   // Decode the native lmul-major / field-minor slot sequence for every legal NF
   // (1 through 8), not only power-of-two field counts. Constant divisors keep
   // this as small compare/subtract logic after elaboration.
@@ -302,7 +310,7 @@ class CoralRvvMemory(vramAt: BigInt = 0, vramBytes: Int = 0) extends Component {
   val indexRegisterOffset = (slotLmul >> slotPartsShift).resize(registerIndexWidth)
   val indexSliceStart = ((slotLmul - (indexRegisterOffset << slotPartsShift).resize(5))
     << (4 - slotPartsShift).resize(4)).resize(8)
-  val registerOffset = (slotField * registersPerLmul).resize(5) + slotLmul
+  val registerOffset = (slotField * registerStride).resize(5) + slotLmul
   val uopCount = (registersPerLmul * context.fields).resize(8)
   val completion = Reg(CoralRvvMemoryCompletion())
   val fatal = RegInit(False)

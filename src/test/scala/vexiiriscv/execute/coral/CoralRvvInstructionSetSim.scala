@@ -73,6 +73,7 @@ object CoralRvvInstructionSetSim extends App {
   SimConfig.withVerilator.withConfig(SpinalConfig(defaultConfigForClockDomains =
     ClockDomainConfig(resetKind = ASYNC, resetActiveLevel = HIGH)))
     .addSimulatorFlag("-Wno-fatal")
+    .addSimulatorFlag("-DVLEN_128")
     .addSimulatorFlag("-I" + CoralRvvCore.rtlIncludeDirectory())
     .compile(new CoralRvvInstructionSetSimDut).doSim { dut =>
       dut.clockDomain.forkStimulus(10)
@@ -834,15 +835,15 @@ object CoralRvvInstructionSetSim extends App {
           (0 until 4).map(i => seg4Src(i * 4 + f).toLong))
       }
 
-      // e8m2 with nf=2: registers come in field-major order within each lmul, and
-      // only the first lmul is inside vl, so v6/v7 stay untouched tail.
+      // e8m2 with nf=2: each field occupies its own architectural LMUL group, so
+      // field 0 is v4 and field 1 is v6; v5/v7 are tail at vl=16.
       configure(0, 1, 16)
       val segM2Src = (0 until 64).map(i => (0x60 + i) & 0xff)
       writeBytes(0x4800, segM2Src)
       command(segInsn(store = false, 2, 0, 4), rs1 = 0x4800) // v4..v7
       configure(0, 0, 16)
       command(memInsn(store = true, 0, 4), rs1 = 0x4900)
-      command(memInsn(store = true, 0, 5), rs1 = 0x4920)
+      command(memInsn(store = true, 0, 6), rs1 = 0x4920)
       check("vlseg2e8.v e8m2 field 0", readBytes(0x4900, 16),
         (0 until 16).map(i => segM2Src(i * 2).toLong))
       check("vlseg2e8.v e8m2 field 1", readBytes(0x4920, 16),

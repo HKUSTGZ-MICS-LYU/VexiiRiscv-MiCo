@@ -36,6 +36,7 @@ object CoralRvvNativeMemorySim extends App {
   SimConfig.withVerilator.withConfig(SpinalConfig(defaultConfigForClockDomains =
     ClockDomainConfig(resetKind = ASYNC, resetActiveLevel = HIGH)))
     .addSimulatorFlag("-Wno-fatal")
+    .addSimulatorFlag("-DVLEN_128")
     .addSimulatorFlag("-I" + CoralRvvCore.rtlIncludeDirectory())
     .compile(new CoralRvvNativeMemorySimDut).doSim { dut =>
       dut.clockDomain.forkStimulus(10)

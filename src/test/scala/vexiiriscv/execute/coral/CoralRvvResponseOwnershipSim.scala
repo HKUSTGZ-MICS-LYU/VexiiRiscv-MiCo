@@ -102,6 +102,7 @@ object CoralRvvResponseOwnershipSim extends App {
     ClockDomainConfig(resetKind = ASYNC, resetActiveLevel = HIGH)))
     .workspaceName("CoralRvvResponseOwnershipSim")
     .addSimulatorFlag("-Wno-fatal")
+    .addSimulatorFlag("-DVLEN_128")
   if (args.contains("--wave")) sim.withWave
   sim.compile {
     val plugins = param.plugins()

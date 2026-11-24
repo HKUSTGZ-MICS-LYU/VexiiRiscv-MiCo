@@ -45,6 +45,7 @@ object MiCoSocSim extends App{
   if (p.vexii.withCoralRvvExperimental) {
     sim.addSimulatorFlag("-I" + vexiiriscv.execute.coral.CoralRvvCore.rtlIncludeDirectory())
     sim.addSimulatorFlag("-Wno-fatal")
+    .addSimulatorFlag("-DVLEN_128")
   }
   if (p.vexii.withVicuna2) {
     vexiiriscv.execute.cvxif.Vicuna2Core.simulatorFlags().foreach(sim.addSimulatorFlag)

@@ -579,7 +579,7 @@ def prepare_coral_rtl(staging: Path) -> Path:
             sources.append(str(ROOT / entry))
     output = staging / "coral_rvv_synth.v"
     command = [
-        "sv2v", "-D", "SYNTHESIS",
+        "sv2v", "-D", "SYNTHESIS", "-D", "VLEN_128",
         "-I", str(ROOT / "ext" / "coralnpu" / "hdl" / "verilog" / "rvv" / "inc"),
         *sources,
     ]

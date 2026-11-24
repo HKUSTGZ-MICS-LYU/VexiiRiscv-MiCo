@@ -70,6 +70,7 @@ object CoralRvvCpuSim extends App {
       ClockDomainConfig(resetKind = ASYNC, resetActiveLevel = HIGH)))
       .workspaceName(name)
       .addSimulatorFlag("-Wno-fatal")
+      .addSimulatorFlag("-DVLEN_128")
       .addSimulatorFlag("-I" + CoralRvvCore.rtlIncludeDirectory())
     if (args.contains("--wave")) sim.withWave
     sim.compile {

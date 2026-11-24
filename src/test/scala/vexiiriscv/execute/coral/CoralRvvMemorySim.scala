@@ -75,6 +75,7 @@ object CoralRvvMemorySim extends App {
     dut.io.context.fields #= 1
     dut.io.context.indexShift #= 0
     dut.io.context.groupBytes #= 16
+    dut.io.context.registerGroupBytes #= 16
     dut.io.bus.cmd.ready #= false
     dut.io.bus.rsp.valid #= false
     dut.io.bus.rsp.id #= 0
@@ -198,6 +199,7 @@ object CoralRvvMemorySim extends App {
       dut.io.context.fields #= 1
       dut.io.context.indexShift #= 0
       dut.io.context.groupBytes #= groupBytes
+      dut.io.context.registerGroupBytes #= groupBytes
       dut.io.context.valid #= true
       dut.clockDomain.waitSamplingWhere(dut.io.context.ready.toBoolean)
       dut.io.context.valid #= false
@@ -213,6 +215,7 @@ object CoralRvvMemorySim extends App {
       dut.io.context.fields #= 1
       dut.io.context.indexShift #= 0
       dut.io.context.groupBytes #= 16
+      dut.io.context.registerGroupBytes #= 16
       if (noop) {
         // vl == 0 or vstart >= vl: no native issue, no bus traffic, no-op done.
         dut.clockDomain.waitSampling(3)
@@ -464,6 +467,7 @@ object CoralRvvMemorySim extends App {
       dut.io.context.fields #= fields
       dut.io.context.indexShift #= indexShift
       dut.io.context.groupBytes #= groupBytes
+      dut.io.context.registerGroupBytes #= groupBytes
       dut.io.context.valid #= true
       dut.clockDomain.waitSamplingWhere(dut.io.context.ready.toBoolean)
       dut.io.context.valid #= false
@@ -753,6 +757,7 @@ object CoralRvvMemorySim extends App {
       dut.io.context.fields #= 1
       dut.io.context.indexShift #= 0
       dut.io.context.groupBytes #= 16
+      dut.io.context.registerGroupBytes #= 16
       dut.io.context.valid #= true
       dut.clockDomain.waitSamplingWhere(dut.io.context.ready.toBoolean)
       dut.io.context.valid #= false

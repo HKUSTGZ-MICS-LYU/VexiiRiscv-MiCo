@@ -229,7 +229,7 @@ def main(argv=None):
     sbt_main = "runMain " + " ".join(json.dumps(t) if re.search(r'\s|["\\]', t) else t
                                        for t in ["vexiiriscv.soc.mico.MiCoSocGen", *gen_args])
     generation = [*launch, sbt_main]
-    conversion = [args.sv2v, "-D", "SYNTHESIS", "-I",
+    conversion = [args.sv2v, "-D", "SYNTHESIS", "-D", "VLEN_128", "-I",
                   str(ROOT / "ext/coralnpu/hdl/verilog/rvv/inc"),
                   *map(str, (p for p in dependencies if p.suffix != ".svh"))]
     output = out / (args.netlist_name + ".v")

@@ -85,10 +85,28 @@ class CoralRvvCoreAbiSpec extends AnyFunSuite {
     assert(resolved.forall(path => new File(path).isFile))
     assert(new File(CoralRvvCore.rtlIncludeDirectory(repositoryRoot.getPath)).isDirectory)
 
-    val upstream = "addResource\\(\"([^\"]+)\"\\)".r.findAllMatchIn(
+    // The upstream addResource list also names Bazel-only externals (cvfpu,
+    // common_cells) and floating-point/VME units. The Vexii boundary is
+    // integer-only and does not define ZVE32F_ON or ZVT_ON, so those units are
+    // a documented opt-out rather than silently missing sources.
+    val fpuVmeOptOut = Set(
+      "hdl/verilog/rvv/inc/rvv_backend_falu.svh",
+      "hdl/verilog/rvv/design/rvv_backend_falu.sv",
+      "hdl/verilog/rvv/design/rvv_backend_falu_unit.sv",
+      "hdl/verilog/rvv/design/rvv_backend_fdiv_unit.sv",
+      "hdl/verilog/rvv/design/rvv_backend_fdiv_wrapper.sv",
+      "hdl/verilog/rvv/design/rvv_backend_freduction.sv")
+    def isOptOut(path: String): Boolean =
+      fpuVmeOptOut.contains(path) || path.startsWith("hdl/verilog/rvv/design/Zvt/")
+    val upstreamHdl = "addResource\\(\"([^\"]+)\"\\)".r.findAllMatchIn(
       read("ext/coralnpu/hdl/chisel/src/coralnpu/rvv/RvvCore.scala"))
-      .map(m => "ext/coralnpu/" + m.group(1)).toVector
-    assert(upstream.nonEmpty)
+      .map(_.group(1)).filter(_.startsWith("hdl/verilog/rvv/")).toVector
+    assert(upstreamHdl.nonEmpty)
+    upstreamHdl.filter(isOptOut).foreach { path =>
+      assert(new File(repositoryRoot, "ext/coralnpu/" + path).isFile,
+        s"Opted-out Coral source is missing from the submodule: $path")
+    }
+    val upstream = upstreamHdl.filterNot(isOptOut).map("ext/coralnpu/" + _)
     assert(entries.filter(_.startsWith("ext/coralnpu/")) == upstream)
     val shim = "src/main/resources/coralnpu/CoralNpuRvvIncludes.h"
     assert(entries.contains(shim))

@@ -54,7 +54,7 @@ class CoralRvvInstructionsSpec extends AnyFunSuite {
   // Mechanical coverage is opcode-level, not proof of every legal operand form.
   // Native execution and negative form checks live in CoralRvvInstructionSetSim.
   test("Coral's integer opcode table has no silently omitted opcodes") {
-    val source = scala.io.Source.fromFile("ext/coralnpu/hdl/verilog/rvv/inc/rvv_backend.svh")
+    val source = scala.io.Source.fromFile("ext/coralnpu/hdl/verilog/rvv/inc/rvv_backend_opcode.svh")
     val lines = try source.getLines().toVector finally source.close()
     val param6 = """\s*parameter\s+([A-Za-z0-9_]+)\s*=\s*6'b([01_]+);.*""".r
     val param5 = """\s*parameter\s+([A-Za-z0-9_]+)\s*=\s*5'b([01_]+);.*""".r
@@ -77,14 +77,14 @@ class CoralRvvInstructionsSpec extends AnyFunSuite {
         (code << (if (inVs2) 20 else 15)) | BigInt(0x57)
       supportedDescriptions.exists(_.matches(word))
     }
-    val parents = Set("VWXUNARY0", "VXUNARY0", "VMUNARY0")
+    val parents = Set("VWRXUNARY0", "VXUNARY0", "VMUNARY0")
     for ((table, classes) <- Seq(opi -> Seq(0, 3, 4), opm -> Seq(2, 6));
          (name, funct6) <- table if !parents(name)) {
       assert(classes.exists(c => accepts(funct6, c) || accepts(funct6, c, vm = 0)), name)
     }
     val subOps = Seq(
-      ("VMV_X_S", "VWXUNARY0", 2, false), ("VCPOP", "VWXUNARY0", 2, false),
-      ("VFIRST", "VWXUNARY0", 2, false), ("VMV_S_X", "VWXUNARY0", 6, true),
+      ("VMV_X_S", "VWRXUNARY0", 2, false), ("VCPOP", "VWRXUNARY0", 2, false),
+      ("VFIRST", "VWRXUNARY0", 2, false), ("VMV_S_X", "VWRXUNARY0", 6, true),
       ("VZEXT_VF4", "VXUNARY0", 2, false), ("VSEXT_VF4", "VXUNARY0", 2, false),
       ("VZEXT_VF2", "VXUNARY0", 2, false), ("VSEXT_VF2", "VXUNARY0", 2, false),
       ("VMSBF", "VMUNARY0", 2, false), ("VMSOF", "VMUNARY0", 2, false),
