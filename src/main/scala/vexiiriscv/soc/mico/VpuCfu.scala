@@ -3,7 +3,6 @@ package vexiiriscv.soc.mico
 import spinal.core._
 
 import spinal.lib._
-import spinal.lib.fsm._
 import spinal.lib.bus._
 import spinal.lib.bus.misc._
 import spinal.lib.bus.tilelink._
@@ -58,9 +57,14 @@ case class VpuCfuParameter(
   var vregs : Int = 2,
   var noWaitCompute : Boolean = false,
   var rfRam : Boolean = true,
-  var computePipe : Boolean = true
+  var computePipe : Boolean = true,
+  var asyncLoad : Boolean = false,
+  var scoreboard : Boolean = false,
+  var chaining : Boolean = false
 ){
-    def pendingSize = vlen / xlen
+    def posted = asyncLoad || scoreboard || chaining
+    def loadSlots = if (scoreboard) 2 else 1
+    def pendingSize = loadSlots * (vlen / xlen)
     def singleCycle = noWaitCompute && (vlen == maclen) && !computePipe
 }
 
@@ -72,6 +76,10 @@ class VpuCfu(cfuParam: CfuBusParameter,
     val vlen = p.vlen
     val vregs = p.vregs
     val maclen = p.maclen
+    require(List(vlen, xlen, maclen, vregs).forall(i => i > 0 && (i & (i - 1)) == 0))
+    require(xlen >= 8 && maclen >= 8 && vlen >= xlen && vlen >= maclen)
+    require(vregs >= 2 && vregs <= 32)
+    require(busParam.sourceWidth >= log2Up(p.loadSlots * (vlen / xlen)), "not enough TileLink source IDs")
     val offset_max = maclen % vlen // when maclen == vlen, offset_max = 0
     val vlenLog2 = log2Up(vlen)
     val vregsLog2 = log2Up(vregs)
@@ -151,7 +159,7 @@ class VpuCfu(cfuParam: CfuBusParameter,
         RS2 := io.bus.cmd.raw_insn(24 downto 20).resize(vregsLog2).asUInt // rs2
     }
 
-    val LoadRD = Reg(UInt(vregsLog2 bits)) init(0)
+    val dotBusy = RegInit(False)
 
     val rs1_offset = Reg(UInt(vlenLog2 bits)) init(0)
     val rs2_offset = Reg(UInt(vlenLog2 bits)) init(0)
@@ -188,7 +196,8 @@ class VpuCfu(cfuParam: CfuBusParameter,
             RS1 := decode.RS1
             RS2 := decode.RS2
         }
-        val isFirst = p.noWaitCompute.mux(rs1_offset === 0, False)
+        // The bus can already carry other indices while DOT waits for a beat.
+        val isFirst = p.noWaitCompute.mux(!dotBusy, False)
         val rs1 = vectorRead(isFirst.mux(decode.RS1, RS1))
         val rs2 = vectorRead(isFirst.mux(decode.RS2, RS2))
     }
@@ -216,9 +225,8 @@ class VpuCfu(cfuParam: CfuBusParameter,
         val OPA = Payload(Bits(maclen bits))
         val OPB = Payload(Bits(maclen bits))
 
-        val shift_offset = usePipe.mux( sel && !computeStage(DONE), sel)
-        // Offset Shift
-        when(shift_offset){
+        // Advance both cursors only when a slice is actually consumed.
+        when(sel){
             rs1_offset := rs1_offset + offset_max
             rs2_offset := rs2_offset + config.inc
         }
@@ -281,10 +289,10 @@ class VpuCfu(cfuParam: CfuBusParameter,
                 U(1) -> DotProductSym1Bit(opaStage, opbStage),
                 default -> S(0, reslen bits)
             )
-            when(doAcc){
-                if(nCompute != 1) acc := res
-            }.otherwise{
-                acc := 0
+            if (nCompute != 1) when(doAcc) {
+                // Preserve partial sums through bubbles, and finish even if
+                // two noWaitCompute dots have no idle cycle between them.
+                acc := DONE.mux(S(0, reslen bits), res)
             }
         }
 
@@ -298,118 +306,123 @@ class VpuCfu(cfuParam: CfuBusParameter,
         }
     }
 
-    val baseAddr = Reg(UInt(32 bits)) init(0)
-    val offsetAddr = Reg(UInt(32 bits)) init(0)
-    val offsetNext = offsetAddr + (xlen / 8)
-    val accessAddr = baseAddr + offsetAddr
-    val cmdLast = offsetNext === (vlen / 8)
-    val loadVecHits = Vec.fill(nLoad)(RegInit(False))
-    val loadVecCount = loadVecHits.sCount(True)
-    val rspLast = loadVecCount === (nLoad - 1)
-
-    // Load
-    val memValid = RegInit(False)
-    val memReady = RegInit(False)
-    val memFireId = Reg(UInt(log2Up(vlen / xlen) bits)) init(0)
+    // The A sequencer can start another vector on the last A handshake.
+    // A slot owns a disjoint range of source IDs until all D beats arrive.
+    val slots = Array.fill(p.loadSlots)(new Area {
+        val busy = RegInit(False)
+        val dst = Reg(UInt(vregsLog2 bits)) init(0)
+        val seen = Reg(Bits(nLoad bits)) init(0)
+    })
+    val loadBusy = slots.map(_.busy).reduce(_ || _)
+    val full = slots.map(_.busy).reduce(_ && _)
+    val waw = slots.map(s => s.busy && s.dst === decode.RS2).reduce(_ || _)
+    val second = if (p.scoreboard) slots(0).busy else False
+    val issue = RegInit(False)
+    val address = Reg(UInt(32 bits)) init(0)
+    val beatBits = log2Up(nLoad)
+    val beat = Reg(UInt(beatBits bits)) init(0)
+    val slotId = RegInit(False)
+    val lastA = io.dBus.a.fire && beat === nLoad - 1
+    val launch = io.bus.cmd.fire && isLoad
+    when(io.dBus.a.fire) {
+        address := address + xlen/8
+        if (nLoad > 1) beat := beat + 1
+        when(lastA) { issue := False }
+    }
+    when(launch) {
+        issue := True
+        address := io.bus.cmd.inputs(0).asUInt.resized
+        beat := 0
+        slotId := second
+        if (p.posted) io.bus.rsp.valid := True
+    }
     
     // Tilelink bus defaults
     val mask = B(xlen / 8 bits, default -> True)
 
     io.dBus.a.opcode  := tilelink.Opcode.A.GET
     io.dBus.a.param   := tilelink.Param.Hint.NO_ALLOCATE_ON_MISS
-    io.dBus.a.source  := memFireId
+    io.dBus.a.source  := (slotId ## beat).asUInt.resized
     io.dBus.a.data    := 0
-    io.dBus.a.address := accessAddr
+    io.dBus.a.address := address
     io.dBus.a.mask    := mask
     io.dBus.a.size    := log2Up(xlen / 8)
     io.dBus.a.corrupt := False
-    io.dBus.a.valid   := memValid
-    io.dBus.d.ready   := memReady
+    io.dBus.a.valid   := issue
+    io.dBus.d.ready   := loadBusy
 
-    val VpuFsm = new StateMachine {
-        val IDLE = new State with EntryPoint
-        val LOAD = new State
-        val VDOTP = new State
-
-        IDLE.whenIsActive {
-            when(io.bus.cmd.fire){
-                when(isLoad) {
-                    goto(LOAD)
-                }
-                when(isVDot) {
-                    if(p.noWaitCompute){
-                        compute.sel := True
-                        if(p.singleCycle) {
-                            io.bus.rsp.valid := True
-                            io.bus.rsp.outputs(0) := compute.res.asBits
-                        } else {
-                            goto(VDOTP)
-                        }
-                    } else {
-                        goto(VDOTP)
-                    }
-                }
-                when(isConfig) {
-                    io.bus.rsp.valid := True
-                    // Write Config
-                    config.qa := decode.QA
-                    config.qb := decode.QB
-                    // Clear Compute
-                    rs1_offset := 0
-                    rs2_offset := 0
-                    compute.acc := 0
-                }
-            }
+    val dSlot = if (p.scoreboard) io.dBus.d.source(beatBits) else False
+    val dBeat = io.dBus.d.source.resize(beatBits)
+    val dDst = if (p.scoreboard) dSlot.mux(slots(1).dst, slots(0).dst) else slots(0).dst
+    when(io.dBus.d.fire) { vectorWrite(dDst, dBeat, io.dBus.d.data) }
+    for ((s,i) <- slots.zipWithIndex) {
+        when(launch && (if (i == 0) !second else second)) {
+            s.busy := True
+            s.dst := decode.RS2
+            s.seen := 0
         }
-
-        VDOTP.whenIsActive{
-            compute.sel := True
-            when(compute.done){
-                io.bus.rsp.valid := True
-                io.bus.rsp.outputs(0) := compute.res.asBits
-                goto(IDLE)
+        when(io.dBus.d.fire && (if (i == 0) !dSlot else dSlot)) {
+            val next = s.seen | UIntToOh(dBeat, nLoad)
+            s.seen := next
+            when(next.andR) {
+                s.busy := False
+                if (!p.posted) io.bus.rsp.valid := True
             }
-        }
-
-        // Loading State
-        LOAD.onEntry {
-            baseAddr := io.bus.cmd.inputs(0).asUInt.resized
-            LoadRD := io.bus.cmd.raw_insn(24 downto 20).resize(vregsLog2).asUInt // rd = rs2
-            offsetAddr := 0
-            memFireId := 0
-            memValid := True
-            memReady := True
-            loadVecHits.foreach(_ := False)
-        }
-        LOAD.whenIsActive {
-            when(io.dBus.a.fire) {
-                // report(L"[Memory Test] Command Sent: address 0x$accessAddr")
-                offsetAddr := offsetNext
-                if (nLoad != 1){memFireId :=  memFireId + 1}
-                when (cmdLast) {
-                    memValid := False
-                }
-            }
-            when(io.dBus.d.fire) {
-                // report(L"[Memory Test] Read data 0x${io.dBus.d.data} from address 0x$accessAddr")
-                when (rspLast) {
-                    memReady := False
-                    io.bus.rsp.valid := True
-                    goto(IDLE)
-                }
-                loadVecHits(io.dBus.d.source) := True
-                val loadIndex = io.dBus.d.source
-                val loadData = io.dBus.d.data
-                vectorWrite(LoadRD, loadIndex, loadData)
-            }
-        }
-        LOAD.onExit {
-            memValid := False
-            memReady := False
         }
     }
 
-    // CFU command ready
-    io.bus.cmd.ready := VpuFsm.isActive(VpuFsm.IDLE)
-    io.bus.rsp.outputs(0) := 0 // Default output
+    // A slice is naturally aligned. The packed RHS consumes between 1/8
+    // and all of the LHS bit count. Check registered bits only: no dependence
+    // on memory read-during-write semantics or TileLink response ordering.
+    def arrived(seen: Bits, offset: UInt, bits: Int): Bool = {
+        val group = bits max xlen
+        val ready = seen.subdivideIn(group/xlen bits).map(_.andR)
+        if (ready.length == 1) ready.head else Vec(ready)(offset >> log2Up(group))
+    }
+    val srcA = dotBusy.mux(rfRead.RS1, decode.RS1)
+    val srcB = dotBusy.mux(rfRead.RS2, decode.RS2)
+    val operandsReady = slots.map { s =>
+        val aHit = s.busy && s.dst === srcA
+        val bHit = s.busy && s.dst === srcB
+        if (p.chaining) {
+            val aOk = arrived(s.seen, rs1_offset, maclen)
+            val bOk = config.inc.mux(
+                U(maclen/2) -> arrived(s.seen, rs2_offset, maclen/2),
+                U(maclen/4) -> arrived(s.seen, rs2_offset, maclen/4),
+                U(maclen/8) -> arrived(s.seen, rs2_offset, maclen/8),
+                default -> arrived(s.seen, rs2_offset, maclen))
+            (!aHit || aOk) && (!bHit || bOk)
+        } else if (p.scoreboard) !aHit && !bHit else !s.busy
+    }.reduce(_ && _)
+
+    // Keep scalar replies ordered. A DOT holds its read operands until
+    // completion (WAR); earlier LOADs continue to run. CONFIG drains the LSU.
+    val canDot = if (p.chaining && !p.noWaitCompute) True else operandsReady
+    val canLoad = !full && !waw && (!issue || lastA)
+    io.bus.cmd.ready := !dotBusy && isLoad.mux(canLoad, isVDot.mux(canDot, !loadBusy))
+    io.bus.rsp.outputs(0) := 0
+    when(io.bus.cmd.fire && isConfig) {
+        io.bus.rsp.valid := True
+        config.qa := decode.QA
+        config.qb := decode.QB
+        rs1_offset := 0
+        rs2_offset := 0
+        compute.acc := 0
+    }
+    when(io.bus.cmd.fire && isVDot) {
+        if (p.noWaitCompute) compute.sel := True
+        if (p.singleCycle) {
+            io.bus.rsp.valid := True
+            io.bus.rsp.outputs(0) := compute.res.asBits
+        } else dotBusy := True
+    }
+    when(dotBusy) {
+        // Do not inject an extra slice while retiring the last pipelined one.
+        compute.sel := (if (p.computePipe) operandsReady && !compute.done else operandsReady)
+        when(compute.done) {
+            io.bus.rsp.valid := True
+            io.bus.rsp.outputs(0) := compute.res.asBits
+            dotBusy := False
+        }
+    }
 }
