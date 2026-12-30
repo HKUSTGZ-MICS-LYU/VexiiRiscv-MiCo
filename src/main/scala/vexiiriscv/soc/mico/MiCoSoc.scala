@@ -57,7 +57,11 @@ class MiCoSoc(p : MiCoSocParam) extends Component {
       maclen = p.MiCoVpuWidth,
       xlen = p.MiCoVpuBusWidth,
       noWaitCompute = p.MiCoVpuStress,
-      computePipe = p.MiCoVpuPipe)
+      computePipe = p.MiCoVpuPipe,
+      vregs = p.MiCoVpuRegs,
+      asyncLoad = p.MiCoVpuAsyncLoad,
+      scoreboard = p.MiCoVpuScoreboard,
+      chaining = p.MiCoVpuChaining)
 
     val bitNetCfuParam = BitNetCfuParameter(
       vlen = p.BitNetCfuLen,

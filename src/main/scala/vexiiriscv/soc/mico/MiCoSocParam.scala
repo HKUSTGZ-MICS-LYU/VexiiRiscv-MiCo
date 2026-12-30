@@ -24,6 +24,10 @@ class MiCoSocParam {
   var MiCoVpuBusWidth = 64
   var MiCoVpuStress = false
   var MiCoVpuPipe = false
+  var MiCoVpuRegs = 2
+  var MiCoVpuAsyncLoad = false
+  var MiCoVpuScoreboard = false
+  var MiCoVpuChaining = false
   var useBitNetCfu = false
   var BitNetCfuLen = 256
   var BitNetCfuWidth = 256
@@ -80,6 +84,10 @@ class MiCoSocParam {
     opt[Int]("mico-vpu-bus-width") action { (v, c) => MiCoVpuBusWidth = v }
     opt[Unit]("mico-vpu-stress") action { (v, c) => MiCoVpuStress = true }
     opt[Unit]("mico-vpu-pipe") action { (v, c) => MiCoVpuPipe = true }
+    opt[Int]("mico-vpu-regs") action { (v, c) => MiCoVpuRegs = v }
+    opt[Unit]("mico-vpu-async-load") action { (v, c) => MiCoVpuAsyncLoad = true }
+    opt[Unit]("mico-vpu-scoreboard") action { (v, c) => MiCoVpuScoreboard = true }
+    opt[Unit]("mico-vpu-chaining") action { (v, c) => MiCoVpuChaining = true }
     opt[Unit]("mico-bitnet-cfu") action { (v, c) => useBitNetCfu = true; vexii.withCfu = true }
     opt[Unit]("mico-bitnet-cfu-v2") action { (v, c) => useBitNetCfuV2 = true; vexii.withCfu = true }
     opt[Int]("bitnet-cfu-len") action { (v, c) => BitNetCfuLen = v }
@@ -135,6 +143,7 @@ class MiCoSocParam {
       vexii.lsuMemDataWidthMin = vexii.lsuMemDataWidthMin max 64
     }
     if(useMiCoVpu){
+      require(Set(2, 4, 8, 16, 32)(MiCoVpuRegs), "--mico-vpu-regs must be a power of two in [2,32]")
       vexii.lsuMemDataWidthMin = vexii.lsuMemDataWidthMin max MiCoVpuBusWidth
     }
     if(useBitNetCfu){
